@@ -1,0 +1,3246 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="스마트 스쿨 비서">
+    <meta name="theme-color" content="#1867F2">
+    <title>스마트 스쿨 AI 비서</title>
+    <!-- 앱 표지 파비콘 · 홈 화면 아이콘 · 동적 PWA 매니페스트 -->
+    <link rel="icon" id="app-favicon-link" type="image/png" href="icon-192.png">
+    <link rel="apple-touch-icon" id="app-apple-touch-icon" href="icon-512.png">
+    <link rel="manifest" id="pwa-manifest-link" href="manifest.json">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Noto Sans KR -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Tesseract.js v5 (오프라인/백업 정밀 OCR 엔진) -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            text-rendering: optimizeLegibility;
+            word-break: keep-all;
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- 상단 토스트 알림 메시지 (alert 대체) -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- 끌 때까지 계속 울리는 알람 해제 모달 -->
+    <div id="alarm-ringing-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-3xl p-6 sm:p-8 border-2 border-rose-500 shadow-2xl text-center space-y-5">
+            <div class="w-20 h-20 mx-auto rounded-full bg-rose-100 text-rose-600 flex items-center justify-center ring-8 ring-rose-50 animate-bounce">
+                <i data-lucide="bell-ring" class="w-10 h-10"></i>
+            </div>
+            <div class="space-y-1.5">
+                <span id="ringing-alarm-schedule-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-extrabold">
+                    🔔 끄기 버튼을 누를 때까지 계속 울립니다
+                </span>
+                <div id="ringing-alarm-time" class="text-4xl sm:text-5xl font-black text-slate-900 tracking-tight pt-1">07:30</div>
+                <p id="ringing-alarm-label" class="text-sm sm:text-base font-bold text-slate-800">기상 및 등교 준비</p>
+                <div id="ringing-supplies-box" class="hidden mt-2 p-3 rounded-2xl bg-amber-50 border border-amber-200 text-left space-y-1">
+                    <div class="text-[11px] font-extrabold text-amber-800 flex items-center gap-1">
+                        <i data-lucide="backpack" class="w-3.5 h-3.5"></i>
+                        <span>챙겨야 할 과목 준비물</span>
+                    </div>
+                    <p id="ringing-supplies-text" class="text-xs sm:text-sm font-bold text-slate-900"></p>
+                </div>
+            </div>
+            <!-- 울리는 중에도 바로 조절 가능한 음량 슬라이더 -->
+            <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5 text-left">
+                <div class="flex items-center justify-between text-xs font-bold text-slate-600">
+                    <span class="flex items-center gap-1.5">
+                        <i data-lucide="volume-2" class="w-4 h-4 text-rose-500"></i>
+                        <span>알람 음량 조절</span>
+                    </span>
+                    <span id="ringing-volume-label" class="text-rose-600 font-extrabold">75%</span>
+                </div>
+                <input type="range" id="ringing-volume-slider" min="0" max="100" value="75"
+                    oninput="setAlarmVolume(this.value, false)"
+                    class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-rose-600">
+            </div>
+            <div class="pt-1 space-y-2.5">
+                <button type="button" onclick="stopRingingAlarm()" class="w-full py-4 px-6 rounded-2xl bg-rose-600 hover:bg-rose-700 active:scale-[0.99] text-white font-extrabold text-base sm:text-lg shadow-lg shadow-rose-200 transition flex items-center justify-center gap-2">
+                    <i data-lucide="bell-off" class="w-5 h-5"></i>
+                    <span>알람 끄기</span>
+                </button>
+                <button type="button" onclick="snoozeRingingAlarm(5)" class="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm transition">
+                    5분 뒤 다시 울리기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 상단 헤더 & 내비게이션 -->
+    <header class="bg-white/90 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <!-- 사용자 지정 앱 표지 아이콘 (파란 배경 + 체크 알람시계) -->
+                    <div class="w-11 h-11 rounded-2xl overflow-hidden shadow-md shadow-blue-200/80 shrink-0 ring-1 ring-blue-500/20" title="스마트 스쿨 AI 비서 앱 표지">
+                        <svg viewBox="0 0 100 100" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg" aria-label="스마트 스쿨 앱 표지 아이콘">
+                            <rect width="100" height="100" rx="22" fill="#1867F2"/>
+                            <!-- 상단 벨 버튼 -->
+                            <rect x="43" y="19" width="14" height="5.5" rx="2.75" fill="#DCE9FE"/>
+                            <rect x="47.5" y="23" width="5" height="7" fill="#DCE9FE"/>
+                            <!-- 좌·우 알람 벨 -->
+                            <path d="M21 37 A11 11 0 0 1 38 23 Z" fill="#FFFFFF"/>
+                            <path d="M79 37 A11 11 0 0 0 62 23 Z" fill="#FFFFFF"/>
+                            <!-- 우측 상단 울림 표시선 -->
+                            <line x1="77" y1="22" x2="80" y2="14" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round"/>
+                            <line x1="83" y1="28" x2="90" y2="24" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round"/>
+                            <!-- 시계 받침 다리 -->
+                            <line x1="35" y1="73" x2="29" y2="81" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round"/>
+                            <line x1="65" y1="73" x2="71" y2="81" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round"/>
+                            <!-- 시계 원형 테두리 -->
+                            <circle cx="50" cy="54" r="24" fill="none" stroke="#FFFFFF" stroke-width="7.5"/>
+                            <!-- 시계 중앙 체크 표시 -->
+                            <path d="M40.5 54.5 L47.5 61.5 L60.5 47.5" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h1 class="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">스마트 스쿨 AI 비서</h1>
+                            <span id="cloud-sync-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                <span>자동 저장 연결 중</span>
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-500">시간표 · 과목별 준비물 자동 알람 & 등교 브리핑</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 탭 내비게이션 -->
+            <nav class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl overflow-x-auto">
+                <button type="button" onclick="switchTab('dashboard')" id="nav-dashboard" class="tab-btn flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white text-indigo-600 shadow-sm transition whitespace-nowrap">
+                    <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+                    <span>오늘의 브리핑</span>
+                </button>
+                <button type="button" onclick="switchTab('timetable')" id="nav-timetable" class="tab-btn flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition whitespace-nowrap">
+                    <i data-lucide="calendar-days" class="w-4 h-4"></i>
+                    <span>시간표 & 준비물</span>
+                </button>
+                <button type="button" onclick="switchTab('alarms-weather')" id="nav-alarms-weather" class="tab-btn flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition whitespace-nowrap">
+                    <i data-lucide="bell-ring" class="w-4 h-4"></i>
+                    <span>알람 & 날씨</span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- 메인 컨텐츠 컨테이너 -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+        <!-- ========================================== -->
+        <!-- 1. 오늘의 브리핑 탭 -->
+        <!-- ========================================== -->
+        <section id="tab-dashboard" class="tab-section space-y-6">
+            <!-- 상단 요약 배너 -->
+            <div class="bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 rounded-3xl p-6 text-white shadow-lg shadow-indigo-200/60 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div class="space-y-1.5">
+                    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 text-xs font-semibold backdrop-blur-sm">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                        <span id="dashboard-today-label">오늘의 학교 생활 브리핑</span>
+                    </div>
+                    <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight">오늘 시간표와 과목별 준비물, 알람을 한눈에 확인하세요</h2>
+                    <p class="text-xs sm:text-sm text-indigo-100">과목별 준비물을 미리 적어두면 해당 수업 요일에 맞춰 자동으로 알람이 울립니다.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="generateDailyBriefing()" id="btn-generate-briefing" class="px-4 py-2.5 rounded-2xl bg-white text-indigo-700 hover:bg-indigo-50 font-bold text-xs sm:text-sm shadow-sm transition flex items-center gap-2">
+                        <i data-lucide="wand-2" class="w-4 h-4"></i>
+                        <span>AI 등교 브리핑 생성</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- AI 종합 브리핑 텍스트 박스 -->
+            <div class="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-sm space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                            <i data-lucide="bot" class="w-4 h-4"></i>
+                        </span>
+                        <h3 class="text-sm sm:text-base font-bold text-slate-900">AI 맞춤 등교 가이드</h3>
+                    </div>
+                    <span class="text-[11px] font-semibold text-slate-400">시간표 · 준비물 · 날씨 연동</span>
+                </div>
+                <p id="dashboard-ai-narrative" class="text-xs sm:text-sm text-slate-700 leading-relaxed bg-slate-50 rounded-2xl p-4 border border-slate-100">
+                    [시간표 & 준비물] 탭에서 시간표와 과목별 준비물을 등록해 두면, 해당 과목이 있는 요일과 알람 시각에 맞춰 챙겨야 할 준비물까지 한 번에 안내해 드립니다!
+                </p>
+            </div>
+
+            <!-- 3단 요약 카드 그리드 -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                <!-- 카드 1: 요일별 시간표 -->
+                <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between space-y-4">
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                                    <i data-lucide="book-open" class="w-4 h-4"></i>
+                                </span>
+                                <h3 class="text-sm sm:text-base font-bold text-slate-900">요일별 시간표</h3>
+                            </div>
+                            <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl" id="dashboard-day-selector">
+                                <!-- JS 렌더링 -->
+                            </div>
+                        </div>
+                        <div id="dashboard-timetable-list" class="space-y-1.5">
+                            <!-- JS 렌더링 -->
+                        </div>
+                    </div>
+                    <button type="button" onclick="switchTab('timetable')" class="w-full py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition">
+                        시간표 수정하기 →
+                    </button>
+                </div>
+
+                <!-- 카드 2: 선택 요일 과목별 준비물 체크 -->
+                <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between space-y-4">
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                                    <i data-lucide="backpack" class="w-4 h-4"></i>
+                                </span>
+                                <h3 class="text-sm sm:text-base font-bold text-slate-900"><span id="dashboard-supplies-day-title">오늘</span> 챙길 준비물</h3>
+                            </div>
+                            <span id="dashboard-supplies-count-badge" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold">0개 과목</span>
+                        </div>
+                        <div id="dashboard-supplies-list" class="space-y-2">
+                            <!-- JS 렌더링 -->
+                        </div>
+                    </div>
+                    <button type="button" onclick="switchTab('timetable')" class="w-full py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold transition">
+                        과목별 준비물 등록 · 수정 →
+                    </button>
+                </div>
+
+                <!-- 카드 3: 날씨 & 예정된 알람 요약 -->
+                <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between space-y-4">
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                                    <i data-lucide="sun-cloud" class="w-4 h-4"></i>
+                                </span>
+                                <h3 class="text-sm sm:text-base font-bold text-slate-900">날씨 & 예정 알람</h3>
+                            </div>
+                            <span id="dashboard-weather-badge" class="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-bold">18°C · 맑음</span>
+                        </div>
+                        <div id="dashboard-weather-summary" class="p-3.5 rounded-2xl bg-sky-50/50 border border-sky-100 space-y-1 text-xs text-slate-700">
+                            <!-- JS 렌더링 -->
+                        </div>
+                        <div id="dashboard-alarms-summary" class="space-y-1.5">
+                            <!-- JS 렌더링 -->
+                        </div>
+                    </div>
+                    <button type="button" onclick="switchTab('alarms-weather')" class="w-full py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold transition">
+                        요일·날짜별 알람 설정 →
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 2. 시간표 & 과목별 준비물 탭 -->
+        <!-- ========================================== -->
+        <section id="tab-timetable" class="tab-section hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- 좌측: 시간표 업로드 -->
+                <div class="lg:col-span-5 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-900">주간 시간표 캡처 업로드</h2>
+                        <p class="text-xs text-slate-500 mt-0.5">교사 이름·시간은 제외하고 월~금 순수 과목명만 정확히 추출합니다</p>
+                    </div>
+
+                    <label for="timetable-image-input" class="block border-2 border-dashed border-indigo-200 hover:border-indigo-400 bg-indigo-50/30 hover:bg-indigo-50/60 rounded-2xl p-6 text-center cursor-pointer transition">
+                        <input type="file" id="timetable-image-input" accept="image/*" class="hidden" onchange="handleTimetableImageUpload(event)">
+                        <div id="timetable-upload-placeholder" class="space-y-2">
+                            <i data-lucide="upload-cloud" class="w-10 h-10 text-indigo-500 mx-auto"></i>
+                            <p class="text-sm font-bold text-slate-800">시간표 이미지 선택</p>
+                            <p class="text-xs text-slate-500">자동 고화질(HD) 보정 후 요일별·교시별 과목만 추출합니다</p>
+                        </div>
+                        <div id="timetable-preview-wrapper" class="hidden space-y-2">
+                            <img id="timetable-preview-img" src="" alt="시간표 미리보기" class="max-h-52 mx-auto rounded-xl shadow-sm object-contain">
+                            <span id="timetable-hd-badge" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[11px] font-bold">✨ 고화질(HD) 선명화 변환 완료</span>
+                        </div>
+                    </label>
+
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <button type="button" onclick="analyzeTimetableImage()" id="btn-analyze-timetable" class="flex-1 py-3 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm shadow-sm transition flex items-center justify-center gap-2">
+                            <i data-lucide="sparkles" class="w-4 h-4"></i>
+                            <span>과목만 다시 추출하기</span>
+                        </button>
+                        <button type="button" onclick="loadSampleTimetableOnly()" class="py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">
+                            샘플 불러오기
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 우측: 인식된 시간표 표 -->
+                <div class="lg:col-span-7 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900">인식된 주간 시간표</h2>
+                            <p class="text-xs text-slate-500">과목 칸을 클릭하면 수정할 수 있으며, 변경 즉시 저장됩니다</p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button type="button" onclick="addTimetablePeriod()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+                                + 교시 추가
+                            </button>
+                            <span class="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold">자동 저장됨</span>
+                        </div>
+                    </div>
+
+                    <div id="timetable-recognition-banner" class="hidden px-4 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold">
+                        <span id="timetable-recognition-text">시간표 과목 분석이 완료되었습니다.</span>
+                    </div>
+
+                    <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+                        <table class="w-full text-center border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-xs sm:text-sm font-bold text-slate-700">
+                                    <th class="py-3 px-2 w-16 sm:w-20 border-r border-slate-200">교시</th>
+                                    <th class="py-3 px-2 border-r border-slate-200">월</th>
+                                    <th class="py-3 px-2 border-r border-slate-200">화</th>
+                                    <th class="py-3 px-2 border-r border-slate-200">수</th>
+                                    <th class="py-3 px-2 border-r border-slate-200">목</th>
+                                    <th class="py-3 px-2">금</th>
+                                </tr>
+                            </thead>
+                            <tbody id="timetable-grid-body" class="divide-y divide-slate-200 text-xs sm:text-sm">
+                                <!-- JS 렌더링 -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 하단 전체 폭: 과목별 준비물 & 자동 알람 등록 카드 -->
+            <div class="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                                <i data-lucide="backpack" class="w-4 h-4"></i>
+                            </span>
+                            <h2 class="text-lg font-bold text-slate-900">과목별 준비물 미리 등록 & 자동 요일 알람</h2>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1">과목명과 준비물을 등록하면 시간표에서 해당 과목이 있는 요일을 자동으로 찾아 지정한 시각에 알람을 울려줍니다.</p>
+                    </div>
+                </div>
+
+                <!-- 시간표에 등록된 과목 빠른 선택 칩 -->
+                <div class="space-y-1.5">
+                    <span class="text-[11px] font-bold text-slate-500">내 시간표 과목 빠른 선택:</span>
+                    <div id="timetable-subject-chips" class="flex flex-wrap gap-1.5">
+                        <!-- JS 렌더링 -->
+                    </div>
+                </div>
+
+                <!-- 과목별 준비물 등록 폼 -->
+                <div class="p-4 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                    <div class="md:col-span-2 space-y-1">
+                        <label class="block text-[11px] font-bold text-slate-600">과목명</label>
+                        <input type="text" id="supply-subject-input" placeholder="예: 체육" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div class="md:col-span-4 space-y-1">
+                        <label class="block text-[11px] font-bold text-slate-600">챙길 준비물</label>
+                        <input type="text" id="supply-items-input" placeholder="예: 체육복, 운동화, 개인 물병" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div class="md:col-span-2 space-y-1">
+                        <label class="block text-[11px] font-bold text-slate-600">알림 시점</label>
+                        <select id="supply-timing-select" onchange="onSupplyTimingChange(this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                            <option value="same_day">수업 당일 아침</option>
+                            <option value="prev_day">수업 전날 저녁</option>
+                        </select>
+                    </div>
+                    <div class="md:col-span-2 space-y-1">
+                        <label class="block text-[11px] font-bold text-slate-600">알람 시각</label>
+                        <input type="time" id="supply-time-input" value="07:35" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div class="md:col-span-2">
+                        <button type="button" onclick="addSubjectSupply()" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-sm transition flex items-center justify-center gap-1.5">
+                            <i data-lucide="plus" class="w-4 h-4"></i>
+                            <span>준비물 저장</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 방금 저장한 준비물 알람을 폰 기본 알람에 즉시 연동하는 안내 배너 -->
+                <div id="supply-device-sync-banner" class="hidden p-4 rounded-2xl bg-indigo-50 border-2 border-indigo-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="space-y-0.5">
+                        <div class="text-xs font-extrabold text-indigo-900" id="supply-device-sync-title">📱 창을 닫아도 울리도록 폰 기본 알람에 등록하세요!</div>
+                        <p class="text-[11px] text-indigo-700" id="supply-device-sync-desc">버튼을 누르면 핸드폰 기본 시계/캘린더 앱이 열려 브라우저를 꺼도 울립니다.</p>
+                    </div>
+                    <button type="button" id="supply-device-sync-btn" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm transition flex items-center justify-center gap-1.5 shrink-0">
+                        <i data-lucide="smartphone" class="w-4 h-4"></i>
+                        <span>폰 기본 알람에 바로 등록</span>
+                    </button>
+                </div>
+
+                <!-- 등록된 과목별 준비물 목록 -->
+                <div id="subject-supplies-list" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <!-- JS 렌더링 -->
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 3. 알람 & 날씨 추천 탭 -->
+        <!-- ========================================== -->
+        <section id="tab-alarms-weather" class="tab-section hidden space-y-6">
+            <!-- 어플/창을 닫아도 핸드폰에서 무조건 울리게 하는 기기 직통 연동 허브 -->
+            <div class="bg-white rounded-3xl p-5 sm:p-6 border-2 border-indigo-200 shadow-sm space-y-4">
+                <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                    <div class="flex items-start gap-3">
+                        <div class="w-11 h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-md shadow-indigo-200">
+                            <i data-lucide="smartphone" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h3 class="text-sm sm:text-base font-extrabold text-slate-900">창을 닫아도 핸드폰에서 무조건 알람 울리기</h3>
+                                <span id="device-platform-badge" class="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[11px] font-bold">기기 감지 중</span>
+                            </div>
+                            <p class="text-xs text-slate-600 mt-0.5">브라우저 창을 완전히 닫거나 화면을 꺼도 울리려면 <strong>핸드폰 기본 시계·캘린더</strong>로 알람을 전송해야 합니다.</p>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <button type="button" onclick="openMobileInstallGuide()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold transition flex items-center gap-1.5">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            <span>폰 홈 화면에 앱 설치</span>
+                        </button>
+                        <button type="button" onclick="testDelayedBackgroundAlarm(5)" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-extrabold transition flex items-center gap-1.5">
+                            <i data-lucide="timer" class="w-3.5 h-3.5"></i>
+                            <span>5초 뒤 백그라운드 테스트</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <!-- 방법 1: 창을 완전히 닫아도 울리는 기기 기본 알람/캘린더 연동 -->
+                    <div class="p-4 rounded-2xl bg-gradient-to-br from-emerald-50 to-teal-50/60 border border-emerald-200 flex flex-col justify-between space-y-3">
+                        <div class="space-y-1">
+                            <span class="inline-block px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-extrabold">방법 1 · 창을 완전히 닫아도 100% 울림</span>
+                            <h4 class="text-xs sm:text-sm font-extrabold text-slate-900">핸드폰 기본 시계 · 캘린더 알람으로 전송</h4>
+                            <p class="text-xs text-slate-600 leading-relaxed">
+                                • <strong>안드로이드 폰</strong>: 각 알람의 <strong>[폰 알람 등록]</strong> 버튼을 누르면 폰 기본 시계 앱에 시간·요일이 바로 입력됩니다.<br>
+                                • <strong>아이폰 / PC</strong>: 아래 버튼으로 <strong>전체 알람(.ics)</strong>을 열어 <strong>[모두 추가]</strong>를 누르면 창을 꺼도 기기 자체에서 울립니다.
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 pt-1">
+                            <button type="button" onclick="exportAlarmsToICS()" class="flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition flex items-center justify-center gap-1.5 shadow-sm">
+                                <i data-lucide="calendar-check" class="w-4 h-4"></i>
+                                <span>전체 알람 기기 캘린더에 한 번에 등록 (.ics)</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 방법 2: 창을 열어둔 채 다른 앱/화면 잠금 시 백그라운드 유지 -->
+                    <div class="p-4 rounded-2xl bg-indigo-50/50 border border-indigo-100 flex flex-col justify-between space-y-3">
+                        <div class="space-y-1">
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="inline-block px-2 py-0.5 rounded-md bg-indigo-600 text-white text-[10px] font-extrabold">방법 2 · 앱을 켜둔 채 다른 작업할 때</span>
+                                <span id="bg-notification-status-badge" class="text-[10px] font-bold text-amber-700">권한 확인 중</span>
+                            </div>
+                            <h4 class="text-xs sm:text-sm font-extrabold text-slate-900">웹 백그라운드 알림 & 절전 방지</h4>
+                            <p class="text-xs text-slate-600 leading-relaxed">
+                                탭을 닫지 않고 다른 앱을 보거나 화면을 잠글 때 브라우저가 멈추지 않도록 시스템 알림과 백그라운드 절전 방지를 함께 켭니다.
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 pt-1">
+                            <button type="button" onclick="requestSystemNotificationPermission()" id="btn-request-notification" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm">
+                                <i data-lucide="bell-plus" class="w-3.5 h-3.5"></i>
+                                <span>1. 시스템 알림 허용</span>
+                            </button>
+                            <button type="button" onclick="toggleBackgroundKeepAlive()" id="btn-bg-keepalive" class="px-3 py-2 rounded-xl bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition flex items-center gap-1.5">
+                                <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+                                <span>2. 절전 방지 켜기 (꺼짐)</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 모바일 홈 화면 설치 안내 모달 -->
+            <div id="mobile-install-modal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+                <div class="bg-white w-full max-w-md rounded-3xl p-6 border border-slate-200 shadow-2xl space-y-4">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-base sm:text-lg font-extrabold text-slate-900">📱 핸드폰에서 앱처럼 실행하는 방법</h3>
+                        <button type="button" onclick="closeMobileInstallGuide()" class="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <!-- 홈 화면에 설치될 앱 표지 미리보기 -->
+                    <div class="flex items-center gap-3.5 p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200">
+                        <div class="w-14 h-14 rounded-2xl overflow-hidden shadow-md shrink-0">
+                            <svg viewBox="0 0 100 100" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg">
+                                <rect width="100" height="100" rx="22" fill="#1867F2"/>
+                                <rect x="43" y="19" width="14" height="5.5" rx="2.75" fill="#DCE9FE"/>
+                                <rect x="47.5" y="23" width="5" height="7" fill="#DCE9FE"/>
+                                <path d="M21 37 A11 11 0 0 1 38 23 Z" fill="#FFFFFF"/>
+                                <path d="M79 37 A11 11 0 0 0 62 23 Z" fill="#FFFFFF"/>
+                                <line x1="77" y1="22" x2="80" y2="14" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round"/>
+                                <line x1="83" y1="28" x2="90" y2="24" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round"/>
+                                <line x1="35" y1="73" x2="29" y2="81" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round"/>
+                                <line x1="65" y1="73" x2="71" y2="81" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round"/>
+                                <circle cx="50" cy="54" r="24" fill="none" stroke="#FFFFFF" stroke-width="7.5"/>
+                                <path d="M40.5 54.5 L47.5 61.5 L60.5 47.5" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                        </div>
+                        <div class="space-y-0.5">
+                            <span class="inline-block px-2 py-0.5 rounded-md bg-blue-600 text-white text-[10px] font-extrabold">적용된 앱 표지 아이콘</span>
+                            <div class="text-sm font-extrabold text-slate-900">스마트 스쿨 AI 비서</div>
+                            <p class="text-[11px] text-slate-600">홈 화면에 추가하면 위 표지 아이콘으로 바로 실행됩니다.</p>
+                        </div>
+                    </div>
+                    <div class="space-y-3 text-xs text-slate-700 leading-relaxed">
+                        <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-100 space-y-1">
+                            <div class="font-extrabold text-indigo-900">1. 안드로이드 (갤럭시 · 크롬 / 삼성 인터넷)</div>
+                            <p>우측 상단 <strong>[⋮ 메뉴]</strong> → <strong>[홈 화면에 추가]</strong> 또는 <strong>[앱 설치]</strong>를 누르면 바탕화면에 앱 아이콘이 생성됩니다.</p>
+                        </div>
+                        <div class="p-3.5 rounded-2xl bg-sky-50/70 border border-sky-100 space-y-1">
+                            <div class="font-extrabold text-sky-900">2. 아이폰 (iOS Safari)</div>
+                            <p>하단 가운데 <strong>[공유 버튼 (□↑)]</strong> → 아래로 내려 <strong>[홈 화면에 추가]</strong>를 누르면 앱처럼 바로 실행됩니다.</p>
+                        </div>
+                        <div class="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-100 space-y-1">
+                            <div class="font-extrabold text-emerald-900">3. 앱을 완전히 닫아도 알람 울리게 하기</div>
+                            <p>알람을 만든 뒤 각 카드의 <strong>[📱 폰 알람 등록]</strong> 버튼을 한 번만 누르면 핸드폰 기본 시계/캘린더에 저장되어 앱을 완전히 꺼도 기기에서 알람이 울립니다.</p>
+                        </div>
+                    </div>
+                    <button type="button" onclick="closeMobileInstallGuide()" class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm transition">
+                        확인했습니다
+                    </button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- 좌측: 요일 · 날짜 지정 학교 생활 알람 설정 -->
+                <div class="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900">요일 · 날짜별 알람 설정</h2>
+                            <p class="text-xs text-slate-500 mt-0.5">원하는 요일 또는 특정 날짜를 지정하면 '알람 끄기'를 누를 때까지 계속 울립니다</p>
+                        </div>
+                        <button type="button" onclick="testContinuousAlarm()" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition flex items-center gap-1.5">
+                            <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i>
+                            <span>알람 울림 테스트</span>
+                        </button>
+                    </div>
+
+                    <!-- 알람 소리 음량 조절 컨트롤 -->
+                    <div class="p-4 rounded-2xl bg-indigo-50/50 border border-indigo-100 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span id="alarm-volume-icon-wrap" class="w-7 h-7 rounded-xl bg-white text-indigo-600 border border-indigo-100 flex items-center justify-center">
+                                    <i data-lucide="volume-2" class="w-4 h-4"></i>
+                                </span>
+                                <span class="text-xs sm:text-sm font-bold text-slate-800">알람 소리 음량</span>
+                                <span id="alarm-volume-label" class="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-xs font-extrabold">75%</span>
+                            </div>
+                            <button type="button" onclick="previewAlarmVolume()" class="px-2.5 py-1 rounded-xl bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition flex items-center gap-1">
+                                <i data-lucide="play" class="w-3 h-3"></i>
+                                <span>소리 미리듣기</span>
+                            </button>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <span class="text-[11px] font-bold text-slate-400">무음</span>
+                            <input type="range" id="alarm-volume-slider" min="0" max="100" value="75"
+                                oninput="setAlarmVolume(this.value, false)"
+                                onchange="setAlarmVolume(this.value, true)"
+                                class="flex-1 h-2 bg-indigo-200/80 rounded-lg appearance-none cursor-pointer accent-indigo-600">
+                            <span class="text-[11px] font-bold text-slate-500">최대</span>
+                        </div>
+                    </div>
+
+                    <!-- 새 알람 추가 폼 (요일 반복 / 특정 날짜 선택 지원) -->
+                    <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-bold text-slate-700">울림 주기 선택</span>
+                            <div class="flex items-center gap-1 bg-slate-200/80 p-1 rounded-xl">
+                                <button type="button" id="schedule-mode-days-btn" onclick="setAlarmScheduleMode('days')" class="px-3 py-1 rounded-lg text-xs font-bold bg-white text-indigo-600 shadow-sm transition">
+                                    요일 반복
+                                </button>
+                                <button type="button" id="schedule-mode-date-btn" onclick="setAlarmScheduleMode('date')" class="px-3 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition">
+                                    특정 날짜 지정
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 요일 반복 선택 패널 -->
+                        <div id="alarm-days-picker-panel" class="space-y-2">
+                            <div class="flex items-center justify-between gap-1" id="new-alarm-day-buttons">
+                                <!-- JS 렌더링: 일~토 -->
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" onclick="selectPresetAlarmDays(['월','화','수','목','금'])" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-[11px] font-bold text-slate-700 transition">평일 (월~금)</button>
+                                <button type="button" onclick="selectPresetAlarmDays(['일','월','화','수','목','금','토'])" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-[11px] font-bold text-slate-700 transition">매일</button>
+                                <button type="button" onclick="selectPresetAlarmDays(['토','일'])" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-[11px] font-bold text-slate-700 transition">주말 (토·일)</button>
+                            </div>
+                        </div>
+
+                        <!-- 특정 날짜 선택 패널 -->
+                        <div id="alarm-date-picker-panel" class="hidden space-y-1">
+                            <label class="block text-[11px] font-bold text-slate-600">알람이 울릴 정확한 날짜</label>
+                            <input type="date" id="new-alarm-date" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <input type="time" id="new-alarm-time" value="07:40" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <input type="text" id="new-alarm-label" placeholder="예: 등교 준비 / 수행평가 제출일" class="sm:col-span-2 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <button type="button" onclick="addAlarm()" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5">
+                            <i data-lucide="plus" class="w-4 h-4"></i>
+                            <span>새 알람 추가하기</span>
+                        </button>
+                    </div>
+
+                    <!-- 방금 추가한 알람을 폰 기본 알람에 즉시 등록하는 직통 액션 배너 -->
+                    <div id="alarm-device-sync-banner" class="hidden p-3.5 rounded-2xl bg-emerald-50 border-2 border-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div class="space-y-0.5">
+                            <div class="text-xs font-extrabold text-emerald-900" id="alarm-device-sync-title">📱 창을 닫아도 울리도록 폰 기본 알람에 등록하세요!</div>
+                            <p class="text-[11px] text-emerald-700">아래 버튼을 누르면 기기 기본 시계/캘린더에 바로 연결됩니다.</p>
+                        </div>
+                        <button type="button" id="alarm-device-sync-btn" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm transition flex items-center justify-center gap-1.5 shrink-0">
+                            <i data-lucide="smartphone" class="w-4 h-4"></i>
+                            <span>폰 기본 알람 등록</span>
+                        </button>
+                    </div>
+
+                    <!-- 등록된 일반 알람 목록 -->
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-extrabold text-slate-700">등록된 요일 · 날짜 알람</span>
+                            <span id="manual-alarm-count" class="text-[11px] font-bold text-slate-400">0개</span>
+                        </div>
+                        <div id="alarms-list-container" class="space-y-2.5">
+                            <!-- JS 렌더링 -->
+                        </div>
+                    </div>
+
+                    <!-- 과목별 준비물 자동 연계 알람 요약 -->
+                    <div class="pt-2 border-t border-slate-100 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-extrabold text-emerald-700 flex items-center gap-1">
+                                <i data-lucide="backpack" class="w-3.5 h-3.5"></i>
+                                <span>과목별 준비물 자동 알람</span>
+                            </span>
+                            <button type="button" onclick="switchTab('timetable')" class="text-[11px] font-bold text-emerald-600 hover:underline">+ 준비물 추가</button>
+                        </div>
+                        <div id="alarms-tab-supplies-container" class="space-y-2">
+                            <!-- JS 렌더링 -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 우측: 날씨 & 미세먼지 등교 추천 -->
+                <div class="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900">날씨 · 미세먼지 등교 가이드</h2>
+                            <p class="text-xs text-slate-500 mt-0.5">현재 위치를 감지해 해당 지역의 실시간 날씨와 미세먼지 농도를 분석합니다</p>
+                        </div>
+                        <button type="button" onclick="fetchCurrentLocationWeather()" id="btn-current-location-weather" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">
+                            <i data-lucide="navigation" class="w-3.5 h-3.5"></i>
+                            <span>현재 위치 날씨</span>
+                        </button>
+                    </div>
+
+                    <!-- 직접 지역명 검색 입력창 (GPS 차단 환경 또는 다른 지역 조회용) -->
+                    <div class="flex items-center gap-2">
+                        <div class="relative flex-1">
+                            <input type="text" id="weather-region-search-input" placeholder="지역명 직접 검색 (예: 인천 연수구, 서울 강남구, 부산 해운대구)"
+                                onkeydown="if(event.key==='Enter') searchRegionWeather()"
+                                class="w-full pl-3.5 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <button type="button" onclick="searchRegionWeather()" id="btn-search-region-weather" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition shrink-0">
+                            지역 조회
+                        </button>
+                    </div>
+
+                    <!-- 날씨 상황 빠른 테스트 버튼 -->
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="simulateWeatherScenario('clear')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">☀️ 맑고 선선함 (18°C)</button>
+                        <button type="button" onclick="simulateWeatherScenario('rain')" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition">🌧️ 비 예보 (14°C)</button>
+                        <button type="button" onclick="simulateWeatherScenario('dust')" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold transition">😷 미세먼지 나쁨 (16°C)</button>
+                        <button type="button" onclick="simulateWeatherScenario('cold')" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition">❄️ 쌀쌀한 아침 (4°C)</button>
+                    </div>
+
+                    <div id="weather-detail-card" class="p-5 rounded-2xl bg-gradient-to-br from-sky-50 to-indigo-50/50 border border-sky-100 space-y-3.5">
+                        <!-- JS 렌더링 -->
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- 클라우드 영속 저장(Firestore) 연동 모듈 -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        async function initPersistentCloudSync() {
+            const badge = document.getElementById("cloud-sync-badge");
+            try {
+                if (typeof __firebase_config === "undefined" || !__firebase_config) {
+                    if (badge) {
+                        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span><span>현재 세션 저장 모드</span>`;
+                        badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold";
+                    }
+                    return;
+                }
+
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const appId = typeof __app_id !== "undefined" ? __app_id : "smart-school-ai-assistant";
+                const app = initializeApp(firebaseConfig);
+                const auth = getAuth(app);
+                const db = getFirestore(app);
+
+                // RULE 3: 인증을 먼저 완료한 뒤 Firestore 접근
+                let userCred = null;
+                if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+                    userCred = await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    userCred = await signInAnonymously(auth);
+                }
+
+                const user = userCred?.user || auth.currentUser;
+                if (!user) return;
+                const userId = user.uid;
+
+                // RULE 1: 엄격한 사용자 전용 경로 준수
+                const stateDocRef = doc(db, "artifacts", appId, "users", userId, "school_assistant", "user_state");
+                let isApplyingRemote = false;
+
+                // 실시간 동기화 리스너 (에러 콜백 필수)
+                onSnapshot(stateDocRef, (snap) => {
+                    if (!snap.exists()) {
+                        // 최초 접속 시 현재 기본 상태를 저장
+                        window.persistAppState();
+                        return;
+                    }
+                    const data = snap.data();
+                    if (!data) return;
+
+                    isApplyingRemote = true;
+                    try {
+                        if (data.timetable && typeof data.timetable === "object") {
+                            window.appState.timetable = data.timetable;
+                        }
+                        if (Array.isArray(data.alarms)) {
+                            window.appState.alarms = data.alarms;
+                        }
+                        if (Array.isArray(data.subjectSupplies)) {
+                            window.appState.subjectSupplies = data.subjectSupplies;
+                        }
+                        if (typeof data.alarmVolume === "number") {
+                            window.appState.alarmVolume = data.alarmVolume;
+                        }
+                        if (data.weather && typeof data.weather === "object") {
+                            window.appState.weather = data.weather;
+                        }
+                        if (typeof data.aiNarrative === "string" && data.aiNarrative) {
+                            window.appState.aiNarrative = data.aiNarrative;
+                        }
+                        if (typeof window.renderAll === "function") {
+                            window.renderAll();
+                        }
+                    } finally {
+                        isApplyingRemote = false;
+                    }
+
+                    if (badge) {
+                        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span>클라우드 자동 저장됨</span>`;
+                        badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold";
+                    }
+                }, (error) => {
+                    if (badge) {
+                        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span><span>저장 동기화 대기</span>`;
+                    }
+                });
+
+                // 전역 저장 함수 연결
+                window.persistAppState = async function () {
+                    if (!user || isApplyingRemote) return;
+                    if (badge) {
+                        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-ping"></span><span>저장 중...</span>`;
+                    }
+                    try {
+                        const payload = {
+                            timetable: window.appState.timetable,
+                            alarms: window.appState.alarms,
+                            subjectSupplies: window.appState.subjectSupplies,
+                            alarmVolume: window.appState.alarmVolume,
+                            weather: window.appState.weather,
+                            aiNarrative: window.appState.aiNarrative,
+                            updatedAt: Date.now()
+                        };
+                        await setDoc(stateDocRef, payload, { merge: true });
+                        if (badge) {
+                            badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span>클라우드 자동 저장됨</span>`;
+                            badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold";
+                        }
+                    } catch (e) {
+                        if (badge) {
+                            badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span><span>저장 재시도 대기</span>`;
+                        }
+                    }
+                };
+            } catch (err) {
+                if (badge) {
+                    badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span><span>로컬 세션 모드</span>`;
+                }
+            }
+        }
+
+        window.addEventListener("DOMContentLoaded", () => {
+            initPersistentCloudSync();
+        });
+    </script>
+
+    <!-- 앱 전체 로직 스크립트 -->
+    <script>
+        // ==========================================
+        // 0. 전역 상태 및 API 설정
+        // ==========================================
+        const apiKey = "";
+        const GEMINI_MODEL = "gemini-3-flash-preview";
+
+        let uploadedTimetableBase64 = null;
+        let rawTimetableBase64 = null;
+        let uploadedTimetableMime = "image/png";
+
+        // 새 알람 작성 폼의 선택 상태
+        let newAlarmScheduleMode = "days"; // "days" | "date"
+        let newAlarmSelectedDays = ["월", "화", "수", "목", "금"];
+
+        const appState = {
+            selectedDay: getTodayKoreanDay(),
+            timetable: {
+                "월": ["국어", "수학", "영어", "과학", "체육", "역사"],
+                "화": ["수학", "사회", "국어", "음악", "영어", "미술"],
+                "수": ["영어", "과학", "수학", "정보", "도덕", "자율"],
+                "목": ["과학", "국어", "체육", "수학", "사회", "영어"],
+                "금": ["역사", "영어", "미술", "국어", "과학", "창체"]
+            },
+            subjectSupplies: [
+                {
+                    id: 101,
+                    subject: "체육",
+                    items: "체육복, 운동화, 개인 물병",
+                    notifyTiming: "same_day",
+                    notifyTime: "07:35",
+                    enabled: true
+                },
+                {
+                    id: 102,
+                    subject: "미술",
+                    items: "스케치북, 색연필, 지우개",
+                    notifyTiming: "prev_day",
+                    notifyTime: "21:00",
+                    enabled: true
+                }
+            ],
+            alarms: [
+                {
+                    id: 1,
+                    time: "07:30",
+                    label: "기상 및 등교 준비",
+                    scheduleType: "days",
+                    days: ["월", "화", "수", "목", "금"],
+                    date: "",
+                    enabled: true
+                },
+                {
+                    id: 2,
+                    time: "08:10",
+                    label: "가방·준비물 최종 확인 후 출발",
+                    scheduleType: "days",
+                    days: ["월", "화", "수", "목", "금"],
+                    date: "",
+                    enabled: true
+                }
+            ],
+            alarmVolume: 75,
+            lastTriggeredKey: "",
+            weather: {
+                location: "현재 위치",
+                temp: 18,
+                condition: "맑음",
+                rainProb: 10,
+                pm10: 32,
+                pm25: 15,
+                advice: "일교차가 있으니 얇은 가디건이나 바람막이를 챙기면 쾌적하게 등교할 수 있습니다."
+            },
+            aiNarrative: "[시간표 & 준비물] 탭에서 시간표와 과목별 준비물을 등록해 두면, 해당 과목이 있는 요일과 알람 시각에 맞춰 챙겨야 할 준비물까지 한 번에 안내해 드립니다!"
+        };
+        window.appState = appState;
+        window.persistAppState = window.persistAppState || function () {};
+
+        function saveAllState() {
+            if (typeof window.persistAppState === "function") {
+                window.persistAppState();
+            }
+        }
+
+        function getKoreanDayFromDate(dateObj) {
+            const map = ["일", "월", "화", "수", "목", "금", "토"];
+            return map[dateObj.getDay()];
+        }
+
+        function getTodayKoreanDay() {
+            const d = getKoreanDayFromDate(new Date());
+            return ["월", "화", "수", "목", "금"].includes(d) ? d : "월";
+        }
+
+        function formatLocalDateISO(dateObj) {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+            const d = String(dateObj.getDate()).padStart(2, "0");
+            return `${y}-${m}-${d}`;
+        }
+
+        function escapeHtml(str) {
+            return String(str ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        function showToast(message, type = "info") {
+            const container = document.getElementById("toast-container");
+            if (!container) return;
+            const styles = {
+                info: "bg-slate-900 text-white border-slate-700",
+                success: "bg-emerald-600 text-white border-emerald-500",
+                warning: "bg-amber-600 text-white border-amber-500"
+            };
+            const el = document.createElement("div");
+            el.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-lg text-xs sm:text-sm font-semibold transition-all duration-300 ${styles[type] || styles.info}`;
+            el.textContent = message;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = "0";
+                el.style.transform = "translateY(-6px)";
+                setTimeout(() => el.remove(), 300);
+            }, 3400);
+        }
+
+        function switchTab(tabId) {
+            document.querySelectorAll(".tab-section").forEach(sec => sec.classList.add("hidden"));
+            const target = document.getElementById(`tab-${tabId}`);
+            if (target) target.classList.remove("hidden");
+
+            document.querySelectorAll(".tab-btn").forEach(btn => {
+                btn.className = "tab-btn flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition whitespace-nowrap";
+            });
+            const activeBtn = document.getElementById(`nav-${tabId}`);
+            if (activeBtn) {
+                activeBtn.className = "tab-btn flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white text-indigo-600 shadow-sm transition whitespace-nowrap";
+            }
+            if (typeof lucide !== "undefined") lucide.createIcons();
+        }
+
+        // ==========================================
+        // 1. 고화질(HD) 이미지 선명화 변환 & Gemini API 호출기
+        // ==========================================
+        async function enhanceImageToHighDefinition(base64Data, mimeType, targetMinMaxDim = 2600) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => {
+                    const maxOrig = Math.max(img.width, img.height, 1);
+                    const scale = Math.max(2.0, Math.min(3.5, targetMinMaxDim / maxOrig));
+                    const w = Math.round(img.width * scale);
+                    const h = Math.round(img.height * scale);
+
+                    const canvas = document.createElement("canvas");
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext("2d");
+                    ctx.fillStyle = "#ffffff";
+                    ctx.fillRect(0, 0, w, h);
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = "high";
+                    ctx.drawImage(img, 0, 0, w, h);
+
+                    const imgData = ctx.getImageData(0, 0, w, h);
+                    const d = imgData.data;
+                    const copy = new Uint8ClampedArray(d);
+                    const amount = 0.20;
+
+                    for (let y = 1; y < h - 1; y++) {
+                        for (let x = 1; x < w - 1; x++) {
+                            const i = (y * w + x) * 4;
+                            for (let c = 0; c < 3; c++) {
+                                const center = copy[i + c];
+                                const blur = (
+                                    copy[((y - 1) * w + x) * 4 + c] +
+                                    copy[((y + 1) * w + x) * 4 + c] +
+                                    copy[(y * w + (x - 1)) * 4 + c] +
+                                    copy[(y * w + (x + 1)) * 4 + c]
+                                ) * 0.25;
+                                const sharp = center + (center - blur) * amount;
+                                d[i + c] = Math.max(0, Math.min(255, Math.round(sharp)));
+                            }
+                        }
+                    }
+                    ctx.putImageData(imgData, 0, 0);
+
+                    const hdDataUrl = canvas.toDataURL("image/png");
+                    resolve({
+                        base64: hdDataUrl.split(",")[1],
+                        mime: "image/png",
+                        dataUrl: hdDataUrl,
+                        width: w,
+                        height: h
+                    });
+                };
+                img.onerror = () => resolve({
+                    base64: base64Data,
+                    mime: mimeType,
+                    dataUrl: `data:${mimeType};base64,${base64Data}`,
+                    width: 1200,
+                    height: 1600
+                });
+                img.src = `data:${mimeType};base64,${base64Data}`;
+            });
+        }
+
+        async function resizeBase64ImageIfNeeded(base64Data, mimeType, maxDim = 2800) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => {
+                    const maxSide = Math.max(img.width, img.height);
+                    if (maxSide <= maxDim) {
+                        resolve({ base64: base64Data, mime: mimeType });
+                        return;
+                    }
+                    const ratio = maxDim / maxSide;
+                    const canvas = document.createElement("canvas");
+                    canvas.width = Math.round(img.width * ratio);
+                    canvas.height = Math.round(img.height * ratio);
+                    const ctx = canvas.getContext("2d");
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    const out = canvas.toDataURL("image/png");
+                    resolve({ base64: out.split(",")[1], mime: "image/png" });
+                };
+                img.onerror = () => resolve({ base64: base64Data, mime: mimeType });
+                img.src = `data:${mimeType};base64,${base64Data}`;
+            });
+        }
+
+        function cleanJsonString(str) {
+            return String(str || "")
+                .replace(/^```json\s*/i, "")
+                .replace(/^```\s*/i, "")
+                .replace(/```\s*$/i, "")
+                .trim();
+        }
+
+        async function callGeminiAPI({ prompt, imageBase64 = null, mimeType = "image/png", jsonMode = false, responseSchema = null, useSearch = false, deterministic = false, maxImageDim = 2800 }) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+            const parts = [{ text: prompt }];
+
+            if (imageBase64) {
+                const optimized = await resizeBase64ImageIfNeeded(imageBase64, mimeType, maxImageDim);
+                parts.push({
+                    inlineData: {
+                        mimeType: optimized.mime,
+                        data: optimized.base64
+                    }
+                });
+            }
+
+            const generationConfig = {};
+            if (deterministic) generationConfig.temperature = 0.0;
+            if (jsonMode && !useSearch) generationConfig.responseMimeType = "application/json";
+            if (responseSchema && !useSearch) generationConfig.responseSchema = responseSchema;
+
+            const payload = {
+                contents: [{ parts }],
+                generationConfig
+            };
+
+            if (useSearch) {
+                payload.tools = [{ "google_search": {} }];
+            }
+
+            const delays = [500, 1200];
+            for (let attempt = 0; attempt <= delays.length; attempt++) {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 16000);
+                try {
+                    const response = await fetch(url, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload),
+                        signal: controller.signal
+                    });
+                    clearTimeout(timer);
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}`);
+                    }
+                    const result = await response.json();
+                    const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (!text) throw new Error("Empty model response");
+                    return text;
+                } catch (err) {
+                    clearTimeout(timer);
+                    if (attempt === delays.length) throw err;
+                    await new Promise(r => setTimeout(r, delays[attempt]));
+                }
+            }
+        }
+
+        async function preprocessImageForOCR(base64Data, mimeType) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement("canvas");
+                    canvas.width = img.width;
+                    canvas.height = img.height;
+                    const ctx = canvas.getContext("2d");
+                    ctx.drawImage(img, 0, 0);
+                    resolve({
+                        canvas,
+                        dataUrl: canvas.toDataURL("image/png"),
+                        width: img.width,
+                        height: img.height
+                    });
+                };
+                img.onerror = () => resolve({ canvas: null, dataUrl: "", width: 0, height: 0 });
+                img.src = `data:${mimeType};base64,${base64Data}`;
+            });
+        }
+
+        // ==========================================
+        // 2. 시간표 캡처 AI 분석 & 순수 과목 추출
+        // ==========================================
+        async function handleTimetableImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            uploadedTimetableMime = file.type || "image/png";
+            const reader = new FileReader();
+            reader.onload = async function (e) {
+                const fullDataUrl = e.target.result;
+                rawTimetableBase64 = fullDataUrl.split(",")[1];
+                showToast("시간표 이미지를 고화질(HD)로 선명화한 뒤 과목을 추출합니다...", "info");
+
+                const hdResult = await enhanceImageToHighDefinition(rawTimetableBase64, uploadedTimetableMime, 2600);
+                uploadedTimetableBase64 = hdResult.base64;
+                uploadedTimetableMime = hdResult.mime;
+
+                const preview = document.getElementById("timetable-preview-img");
+                const wrapper = document.getElementById("timetable-preview-wrapper");
+                const hdBadge = document.getElementById("timetable-hd-badge");
+                preview.src = hdResult.dataUrl;
+                if (wrapper) wrapper.classList.remove("hidden");
+                preview.classList.remove("hidden");
+                if (hdBadge) hdBadge.textContent = `✨ 고화질(HD ${hdResult.width}×${hdResult.height}) 선명화 변환 완료`;
+                document.getElementById("timetable-upload-placeholder").classList.add("hidden");
+
+                analyzeTimetableImage();
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function analyzeTimetableImage() {
+            if (!uploadedTimetableBase64) {
+                showToast("먼저 시간표 캡처 이미지를 업로드해주세요!", "warning");
+                return;
+            }
+            const btn = document.getElementById("btn-analyze-timetable");
+            btn.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>고화질 시간표에서 과목 추출 중...</span>`;
+            if (typeof lucide !== "undefined") lucide.createIcons();
+
+            const prompt = `첨부된 학교 주간 시간표 이미지를 정확하게 판독하여 월요일부터 금요일까지 1교시~마지막 교시의 순수 과목명만 추출해주세요.
+[절대 규칙]
+1. 각 칸의 아랫줄에 적힌 교사 이름(예: 이윤, 이은, 최은, 최혜, 이서, 박예, 황영, 안필, 현동, 오효, 김병, 오혜, 박민, 장윤 등)과 시작 시각(09:00 등)은 절대 포함하지 말고 오직 과목명만 적으세요.
+2. 빈 칸(공강)은 반드시 빈 문자열 ""로 남기세요.
+3. 사진에 있는 위치 그대로(월요일 1교시, 화요일 1교시 등) 정확히 매핑하세요.`;
+
+            const timetableSchema = {
+                type: "OBJECT",
+                properties: {
+                    maxPeriod: { type: "INTEGER" },
+                    "월": { type: "ARRAY", items: { type: "STRING" } },
+                    "화": { type: "ARRAY", items: { type: "STRING" } },
+                    "수": { type: "ARRAY", items: { type: "STRING" } },
+                    "목": { type: "ARRAY", items: { type: "STRING" } },
+                    "금": { type: "ARRAY", items: { type: "STRING" } }
+                },
+                required: ["maxPeriod", "월", "화", "수", "목", "금"]
+            };
+
+            try {
+                let responseText = "";
+                try {
+                    responseText = await callGeminiAPI({
+                        prompt,
+                        imageBase64: uploadedTimetableBase64,
+                        mimeType: uploadedTimetableMime,
+                        jsonMode: true,
+                        responseSchema: timetableSchema,
+                        deterministic: true,
+                        maxImageDim: 2600
+                    });
+                } catch (schemaErr) {
+                    responseText = await callGeminiAPI({
+                        prompt: prompt + `\n반드시 {"maxPeriod":7,"월":[...],"화":[...],"수":[...],"목":[...],"금":[...]} 형태의 순수 JSON으로만 응답하세요.`,
+                        imageBase64: uploadedTimetableBase64,
+                        mimeType: uploadedTimetableMime,
+                        jsonMode: true,
+                        deterministic: true,
+                        maxImageDim: 2600
+                    });
+                }
+                const parsed = JSON.parse(cleanJsonString(responseText));
+                const days = ["월", "화", "수", "목", "금"];
+                const maxP = Math.min(8, Math.max(6, Number(parsed.maxPeriod) || 7));
+                const normalized = {};
+
+                days.forEach(d => {
+                    const arr = Array.isArray(parsed[d]) ? parsed[d] : [];
+                    normalized[d] = Array.from({ length: maxP }, (_, idx) => sanitizePureSubjectName(arr[idx] || "", false));
+                });
+
+                const count = days.reduce((sum, d) => sum + normalized[d].filter(Boolean).length, 0);
+                if (count === 0) throw new Error("과목 미검출로 정밀 OCR 전환");
+
+                appState.timetable = normalized;
+                saveAllState();
+                renderAll();
+                const banner = document.getElementById("timetable-recognition-banner");
+                const bannerText = document.getElementById("timetable-recognition-text");
+                if (banner && bannerText) {
+                    bannerText.textContent = `✅ 고화질(HD) AI 비전 시간표 추출 완료 · 총 ${count}개 순수 과목 자동 저장됨`;
+                    banner.classList.remove("hidden");
+                }
+                showToast(`총 ${count}개의 순수 과목명이 시간표에 반영 및 저장되었습니다!`, "success");
+            } catch (err) {
+                btn.innerHTML = `<i data-lucide="scan" class="w-4 h-4 animate-pulse"></i><span>표 격자 정밀 스캔 중...</span>`;
+                if (typeof lucide !== "undefined") lucide.createIcons();
+                try {
+                    const grid = await extractTimetableWithGridOCR(rawTimetableBase64 || uploadedTimetableBase64, uploadedTimetableMime);
+                    const days = ["월", "화", "수", "목", "금"];
+                    const count = days.reduce((sum, d) => sum + (grid[d] || []).filter(Boolean).length, 0);
+                    if (count > 0) {
+                        appState.timetable = grid;
+                        saveAllState();
+                        renderAll();
+                        const banner = document.getElementById("timetable-recognition-banner");
+                        const bannerText = document.getElementById("timetable-recognition-text");
+                        if (banner && bannerText) {
+                            bannerText.textContent = `✅ 표 격자 정밀 OCR 추출 완료 · 총 ${count}개 순수 과목 자동 저장됨`;
+                            banner.classList.remove("hidden");
+                        }
+                        showToast(`총 ${count}개 과목을 추출하고 저장했습니다!`, "success");
+                    } else {
+                        showToast("시간표 글자를 읽지 못했습니다. 선명한 이미지를 올려주세요.", "warning");
+                    }
+                } catch (ocrErr) {
+                    showToast("시간표 추출 중 오류가 발생했습니다.", "warning");
+                }
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `<i data-lucide="sparkles" class="w-4 h-4"></i><span>과목만 다시 추출하기</span>`;
+                if (typeof lucide !== "undefined") lucide.createIcons();
+            }
+        }
+
+        function sanitizePureSubjectName(raw, isOcrMode = false) {
+            if (!raw) return "";
+            let s = String(raw)
+                .replace(/\(.*?\)/g, "")
+                .replace(/[0-9:.\-_|#\[\]{}"'~!]/g, "")
+                .replace(/\s+/g, "")
+                .trim();
+            if (!s) return "";
+            if (["월", "화", "수", "목", "금", "교시"].includes(s)) return "";
+
+            if (isOcrMode) {
+                s = correctKoreanSubjectByJamo(s);
+            }
+            return s;
+        }
+
+        function correctKoreanSubjectByJamo(word) {
+            const standardSubjects = [
+                "국어", "수학", "영어", "과학", "사회", "역사", "도덕", "체육", "음악", "미술",
+                "정보", "보건", "종교", "기술", "가정", "기가", "한문", "진로", "자율", "창체",
+                "동아리", "봉사", "물리", "화학", "생명", "지구", "한국사", "통합사회", "통합과학"
+            ];
+            if (standardSubjects.includes(word)) return word;
+
+            const directMap = {
+                "으아": "음악", "조기": "종교", "자": "자율", "미": "미술", "사": "사회",
+                "제": "체육", "보": "보건", "정": "정보", "역": "역사", "도": "도덕"
+            };
+            if (directMap[word]) return directMap[word];
+
+            let best = word;
+            let bestScore = 0;
+            for (const target of standardSubjects) {
+                if (Math.abs(target.length - word.length) > 1) continue;
+                const score = computeVisualMealJamoSimilarity(word, target);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = target;
+                }
+            }
+            return bestScore >= 0.72 ? best : word;
+        }
+
+        function detectTimetableGridStructure(canvas, width, height) {
+            const ctx = canvas.getContext("2d");
+            const d = ctx.getImageData(0, 0, width, height).data;
+            const colMean = new Float32Array(width);
+            const rowMean = new Float32Array(height);
+
+            for (let y = 0; y < height; y++) {
+                let rSum = 0;
+                for (let x = 0; x < width; x++) {
+                    const idx = (y * width + x) * 4;
+                    const g = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+                    colMean[x] += g;
+                    rSum += g;
+                }
+                rowMean[y] = rSum / width;
+            }
+            for (let x = 0; x < width; x++) colMean[x] /= height;
+
+            const vCandidates = [];
+            const vWin = Math.max(8, Math.round(width * 0.02));
+            for (let x = vWin; x < width - vWin; x++) {
+                let sum = 0;
+                for (let k = -vWin; k <= vWin; k++) {
+                    if (Math.abs(k) > 2) sum += colMean[x + k];
+                }
+                const avg = sum / (vWin * 2 - 4);
+                const dip = avg - colMean[x];
+                if (dip > 2.2 && colMean[x] <= colMean[x - 1] && colMean[x] <= colMean[x + 1]) {
+                    if (vCandidates.length === 0 || x - vCandidates[vCandidates.length - 1].x > width * 0.10) {
+                        vCandidates.push({ x, dip });
+                    } else if (dip > vCandidates[vCandidates.length - 1].dip) {
+                        vCandidates[vCandidates.length - 1] = { x, dip };
+                    }
+                }
+            }
+
+            let colBounds = [];
+            const innerV = vCandidates.filter(v => v.x > width * 0.06 && v.x < width * 0.96).map(v => v.x);
+            if (innerV.length >= 5) {
+                const first5 = innerV.slice(0, 5);
+                const gaps = [];
+                for (let i = 0; i < 4; i++) gaps.push(first5[i + 1] - first5[i]);
+                const avgW = gaps.reduce((a, b) => a + b, 0) / 4;
+                if (gaps.every(g => Math.abs(g - avgW) < avgW * 0.18)) {
+                    const rightEdge = Math.min(width, first5[4] + avgW);
+                    const allX = [...first5, rightEdge];
+                    for (let c = 0; c < 5; c++) colBounds.push({ x0: allX[c], x1: allX[c + 1] });
+                }
+            }
+            if (colBounds.length !== 5) {
+                const startX = width * 0.14;
+                const colW = (width - startX) / 5;
+                for (let c = 0; c < 5; c++) {
+                    colBounds.push({ x0: startX + c * colW, x1: startX + (c + 1) * colW });
+                }
+            }
+
+            const hCandidates = [];
+            const hWin = Math.max(6, Math.round(height * 0.015));
+            for (let y = hWin; y < height - hWin; y++) {
+                let sum = 0;
+                for (let k = -hWin; k <= hWin; k++) {
+                    if (Math.abs(k) > 2) sum += rowMean[y + k];
+                }
+                const avg = sum / (hWin * 2 - 4);
+                const dip = avg - rowMean[y];
+                if (dip > 2.2 && rowMean[y] <= rowMean[y - 1] && rowMean[y] <= rowMean[y + 1]) {
+                    if (hCandidates.length === 0 || y - hCandidates[hCandidates.length - 1].y > height * 0.06) {
+                        hCandidates.push({ y, dip });
+                    } else if (dip > hCandidates[hCandidates.length - 1].dip) {
+                        hCandidates[hCandidates.length - 1] = { y, dip };
+                    }
+                }
+            }
+
+            let rowBounds = [];
+            const innerH = hCandidates.filter(h => h.y > height * 0.04 && h.y < height * 0.96).map(h => h.y);
+            if (innerH.length >= 6) {
+                const startH = innerH.slice(0, 7);
+                const gaps = [];
+                for (let i = 0; i < startH.length - 1; i++) gaps.push(startH[i + 1] - startH[i]);
+                const avgH = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+                if (gaps.every(g => Math.abs(g - avgH) < avgH * 0.2)) {
+                    const allY = [...startH];
+                    if (allY.length === 7 && height - allY[6] >= avgH * 0.65) {
+                        allY.push(Math.min(height, allY[6] + avgH));
+                    }
+                    for (let r = 0; r < Math.min(8, allY.length - 1); r++) {
+                        rowBounds.push({ y0: allY[r], y1: allY[r + 1] });
+                    }
+                }
+            }
+            if (rowBounds.length < 6) {
+                rowBounds = [];
+                const startY = height * 0.11;
+                const rowH = (height - startY) / 7;
+                for (let r = 0; r < 7; r++) {
+                    rowBounds.push({ y0: startY + r * rowH, y1: startY + (r + 1) * rowH });
+                }
+            }
+
+            return { colBounds, rowBounds };
+        }
+
+        async function extractTimetableWithGridOCR(base64Data, mimeType) {
+            const { canvas, width, height } = await preprocessImageForOCR(base64Data, mimeType);
+            if (!canvas) throw new Error("캔버스 생성 실패");
+
+            const { colBounds, rowBounds } = detectTimetableGridStructure(canvas, width, height);
+            const worker = await Tesseract.createWorker("kor");
+            try {
+                const days = ["월", "화", "수", "목", "금"];
+                const maxPeriod = rowBounds.length;
+                const grid = { "월": [], "화": [], "수": [], "목": [], "금": [] };
+                for (let r = 0; r < maxPeriod; r++) {
+                    for (let c = 0; c < 5; c++) {
+                        const rect = {
+                            x0: colBounds[c].x0,
+                            x1: colBounds[c].x1,
+                            y0: rowBounds[r].y0,
+                            y1: rowBounds[r].y1
+                        };
+                        const subj = await recognizeSingleTimetableCell(worker, canvas, rect);
+                        grid[days[c]].push(subj);
+                    }
+                }
+                return grid;
+            } finally {
+                await worker.terminate();
+            }
+        }
+
+        async function recognizeSingleTimetableCell(worker, sourceCanvas, rect) {
+            try {
+                const padX = Math.round((rect.x1 - rect.x0) * 0.08);
+                const padY = Math.round((rect.y1 - rect.y0) * 0.08);
+                const cropX = Math.max(0, Math.round(rect.x0 + padX));
+                const cropY = Math.max(0, Math.round(rect.y0 + padY));
+                const cropW = Math.min(sourceCanvas.width - cropX, Math.round(rect.x1 - rect.x0 - padX * 2));
+                const cropH = Math.min(sourceCanvas.height - cropY, Math.round((rect.y1 - rect.y0 - padY * 2) * 0.54));
+                if (cropW < 14 || cropH < 12) return "";
+
+                const rawCtx = sourceCanvas.getContext("2d");
+                const rawImg = rawCtx.getImageData(cropX, cropY, cropW, cropH);
+                const rd = rawImg.data;
+                let ink = 0;
+                let minLum = 255;
+                for (let i = 0; i < rd.length; i += 4) {
+                    const lum = 0.299 * rd[i] + 0.587 * rd[i + 1] + 0.114 * rd[i + 2];
+                    if (lum < minLum) minLum = lum;
+                    if (lum < 215) ink++;
+                }
+                if (ink < 14) return "";
+
+                const span = Math.max(25, 246 - minLum);
+                for (let i = 0; i < rd.length; i += 4) {
+                    const lum = 0.299 * rd[i] + 0.587 * rd[i + 1] + 0.114 * rd[i + 2];
+                    const ratio = (lum - minLum) / span;
+                    const val = ratio > 0.85 ? 255 : Math.max(0, Math.min(255, Math.round(ratio * 255)));
+                    rd[i] = rd[i + 1] = rd[i + 2] = val;
+                    rd[i + 3] = 255;
+                }
+
+                const normCell = document.createElement("canvas");
+                normCell.width = cropW;
+                normCell.height = cropH;
+                normCell.getContext("2d").putImageData(rawImg, 0, 0);
+
+                const scale = Math.max(2.5, Math.min(4.0, 42 / Math.max(12, cropH * 0.55)));
+                const upW = Math.round(cropW * scale);
+                const upH = Math.round(cropH * scale);
+                const c = document.createElement("canvas");
+                c.width = upW + 48;
+                c.height = upH + 48;
+                const ctx = c.getContext("2d");
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(0, 0, c.width, c.height);
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = "high";
+                ctx.drawImage(normCell, 0, 0, cropW, cropH, 24, 24, upW, upH);
+
+                await worker.setParameters({ tessedit_pageseg_mode: "7" });
+                const res = await worker.recognize(c.toDataURL("image/png"));
+                return sanitizePureSubjectName((res.data?.text || "").split("\n")[0], true);
+            } catch (e) {
+                return "";
+            }
+        }
+
+        function updateTimetableCell(day, periodIdx, newValue) {
+            if (!appState.timetable[day]) appState.timetable[day] = [];
+            appState.timetable[day][periodIdx] = newValue.trim();
+            saveAllState();
+            renderAll();
+        }
+
+        function addTimetablePeriod() {
+            const days = ["월", "화", "수", "목", "금"];
+            const currentLen = Math.max(6, ...days.map(d => (appState.timetable[d] || []).length));
+            if (currentLen >= 9) {
+                showToast("최대 9교시까지 추가할 수 있습니다.", "warning");
+                return;
+            }
+            days.forEach(d => {
+                if (!appState.timetable[d]) appState.timetable[d] = [];
+                while (appState.timetable[d].length < currentLen + 1) {
+                    appState.timetable[d].push("");
+                }
+            });
+            saveAllState();
+            renderAll();
+            showToast(`${currentLen + 1}교시 행이 추가되었습니다.`, "info");
+        }
+
+        function loadSampleTimetableOnly() {
+            appState.timetable = {
+                "월": ["수학", "역사", "과학", "도덕", "국어", "영어", ""],
+                "화": ["과학", "수학", "보건", "체육", "국어", "음악", ""],
+                "수": ["자율", "과학", "정보", "역사", "미술", "수학", "국어"],
+                "목": ["미술", "종교", "영어", "체육", "수학", "역사", ""],
+                "금": ["영어", "음악", "국어", "과학", "정보", "체육", ""]
+            };
+            saveAllState();
+            renderAll();
+            showToast("샘플 시간표(순수 과목명)가 적용되었습니다.", "info");
+        }
+
+        function renderTimetableGrid() {
+            const tbody = document.getElementById("timetable-grid-body");
+            if (!tbody) return;
+            const days = ["월", "화", "수", "목", "금"];
+            const maxPeriods = Math.max(6, ...days.map(d => (appState.timetable[d] || []).length));
+
+            let rowsHtml = "";
+            for (let p = 0; p < maxPeriods; p++) {
+                rowsHtml += `<tr>
+                    <td class="py-2.5 px-2 bg-slate-50 font-bold text-slate-600 border-r border-slate-200">${p + 1}교시</td>
+                    ${days.map(day => {
+                        const val = (appState.timetable[day] && appState.timetable[day][p]) || "";
+                        const hasSupply = val && (appState.subjectSupplies || []).some(s => s.enabled && isSubjectMatched(s.subject, val));
+                        return `
+                            <td class="p-1.5 border-r last:border-r-0 border-slate-200">
+                                <input type="text" value="${escapeHtml(val)}"
+                                    onchange="updateTimetableCell('${day}', ${p}, this.value)"
+                                    class="w-full text-center py-1.5 px-1 rounded-lg text-xs sm:text-sm font-semibold ${hasSupply ? 'bg-emerald-50/70 text-emerald-900 ring-1 ring-emerald-200' : 'bg-transparent text-slate-800'} hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </td>
+                        `;
+                    }).join("")}
+                </tr>`;
+            }
+            tbody.innerHTML = rowsHtml;
+        }
+
+        function computeVisualMealJamoSimilarity(a, b) {
+            if (!a || !b) return 0;
+            if (a === b) return 1;
+            const decompose = (str) => {
+                const out = [];
+                for (const ch of str) {
+                    const code = ch.charCodeAt(0) - 0xAC00;
+                    if (code >= 0 && code <= 11171) {
+                        const cho = Math.floor(code / 588);
+                        const jung = Math.floor((code % 588) / 28);
+                        const jong = code % 28;
+                        out.push(`C${cho}`, `V${jung}`);
+                        if (jong > 0) out.push(`F${jong}`);
+                    } else {
+                        out.push(ch);
+                    }
+                }
+                return out;
+            };
+            const ja = decompose(a);
+            const jb = decompose(b);
+            const maxLen = Math.max(ja.length, jb.length);
+            if (maxLen === 0) return 0;
+
+            let matches = 0;
+            const used = new Array(jb.length).fill(false);
+            for (let i = 0; i < ja.length; i++) {
+                for (let j = 0; j < jb.length; j++) {
+                    if (!used[j] && ja[i] === jb[j] && Math.abs(i - j) <= 2) {
+                        used[j] = true;
+                        matches++;
+                        break;
+                    }
+                }
+            }
+            return matches / maxLen;
+        }
+
+        // ==========================================
+        // 3. 과목별 준비물 등록 & 자동 수업 요일 알람 매칭
+        // ==========================================
+        function isSubjectMatched(ruleSubject, timetableSubject) {
+            const a = String(ruleSubject || "").replace(/\s+/g, "").trim();
+            const b = String(timetableSubject || "").replace(/\s+/g, "").trim();
+            if (!a || !b) return false;
+            return a === b || b.includes(a) || a.includes(b);
+        }
+
+        // 특정 과목이 시간표에서 들어있는 수업 요일 목록 반환 (예: ["월", "목"])
+        function getClassDaysForSubject(subjectName) {
+            const days = ["월", "화", "수", "목", "금"];
+            const matchedDays = [];
+            days.forEach(day => {
+                const list = appState.timetable[day] || [];
+                if (list.some(sub => isSubjectMatched(subjectName, sub))) {
+                    matchedDays.push(day);
+                }
+            });
+            return matchedDays;
+        }
+
+        // 준비물 알림이 실제로 울려야 하는 요일 목록 계산 (당일 아침 vs 전날 저녁)
+        function getAlertDaysForSupplyRule(rule) {
+            const classDays = getClassDaysForSubject(rule.subject);
+            if (classDays.length === 0) return [];
+            if (rule.notifyTiming !== "prev_day") {
+                return classDays;
+            }
+            const prevDayMap = { "월": "일", "화": "월", "수": "화", "목": "수", "금": "목" };
+            const order = ["일", "월", "화", "수", "목", "금", "토"];
+            const prevDays = [...new Set(classDays.map(d => prevDayMap[d]).filter(Boolean))];
+            return prevDays.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+        }
+
+        function onSupplyTimingChange(timing) {
+            const timeInput = document.getElementById("supply-time-input");
+            if (!timeInput) return;
+            timeInput.value = timing === "prev_day" ? "21:00" : "07:35";
+        }
+
+        function fillSupplySubjectInput(subjectName) {
+            const input = document.getElementById("supply-subject-input");
+            const itemsInput = document.getElementById("supply-items-input");
+            if (input) input.value = subjectName;
+            if (itemsInput) itemsInput.focus();
+        }
+
+        function addSubjectSupply() {
+            const subject = document.getElementById("supply-subject-input").value.trim();
+            const items = document.getElementById("supply-items-input").value.trim();
+            const notifyTiming = document.getElementById("supply-timing-select").value;
+            const notifyTime = document.getElementById("supply-time-input").value || "07:35";
+
+            if (!subject) {
+                showToast("준비물을 등록할 과목명을 입력해주세요.", "warning");
+                return;
+            }
+            if (!items) {
+                showToast("챙겨야 할 준비물 내용을 입력해주세요.", "warning");
+                return;
+            }
+
+            if (!Array.isArray(appState.subjectSupplies)) appState.subjectSupplies = [];
+            const existing = appState.subjectSupplies.find(s => isSubjectMatched(s.subject, subject));
+            if (existing) {
+                existing.subject = subject;
+                existing.items = items;
+                existing.notifyTiming = notifyTiming;
+                existing.notifyTime = notifyTime;
+                existing.enabled = true;
+            } else {
+                appState.subjectSupplies.push({
+                    id: Date.now(),
+                    subject,
+                    items,
+                    notifyTiming,
+                    notifyTime,
+                    enabled: true
+                });
+            }
+
+            document.getElementById("supply-subject-input").value = "";
+            document.getElementById("supply-items-input").value = "";
+            saveAllState();
+            renderAll();
+
+            const savedRule = appState.subjectSupplies.find(s => isSubjectMatched(s.subject, subject));
+            const classDays = getClassDaysForSubject(subject);
+            const alertDays = getAlertDaysForSupplyRule({ subject, notifyTiming });
+
+            // 방금 저장한 준비물 알람을 폰 기본 시계/캘린더에 즉시 등록할 수 있도록 직통 배너 노출
+            const syncBanner = document.getElementById("supply-device-sync-banner");
+            const syncTitle = document.getElementById("supply-device-sync-title");
+            const syncBtn = document.getElementById("supply-device-sync-btn");
+            if (syncBanner && syncBtn && savedRule) {
+                syncBanner.classList.remove("hidden");
+                if (syncTitle) {
+                    syncTitle.textContent = `📱 [${subject}] 준비물 알람(${notifyTime})을 창을 닫아도 울리게 하려면 폰에 등록하세요!`;
+                }
+                syncBtn.onclick = () => syncSupplyRuleToDevice(savedRule.id);
+            }
+
+            if (classDays.length > 0) {
+                const timingLabel = notifyTiming === "prev_day" ? "전날 저녁" : "당일 아침";
+                showToast(`🎒 [${subject}] 준비물 저장 완료! (${alertDays.join("·")}요일 ${timingLabel} ${notifyTime})`, "success");
+            } else {
+                showToast(`🎒 [${subject}] 준비물이 저장되었습니다. 시간표에 해당 과목이 배치되면 자동 알람이 울립니다!`, "info");
+            }
+        }
+
+        function toggleSubjectSupply(id) {
+            const target = (appState.subjectSupplies || []).find(s => s.id === id);
+            if (target) {
+                target.enabled = !target.enabled;
+                saveAllState();
+                renderAll();
+            }
+        }
+
+        function deleteSubjectSupply(id) {
+            appState.subjectSupplies = (appState.subjectSupplies || []).filter(s => s.id !== id);
+            saveAllState();
+            renderAll();
+            showToast("과목 준비물 규칙이 삭제되었습니다.", "info");
+        }
+
+        function renderSubjectSuppliesSection() {
+            // 1. 시간표에서 추출된 고유 과목 칩 렌더링
+            const chipsContainer = document.getElementById("timetable-subject-chips");
+            if (chipsContainer) {
+                const days = ["월", "화", "수", "목", "금"];
+                const uniqueSubjects = [];
+                days.forEach(d => {
+                    (appState.timetable[d] || []).forEach(sub => {
+                        if (sub && !uniqueSubjects.includes(sub)) uniqueSubjects.push(sub);
+                    });
+                });
+
+                chipsContainer.innerHTML = uniqueSubjects.map(sub => {
+                    const hasRule = (appState.subjectSupplies || []).some(s => isSubjectMatched(s.subject, sub));
+                    return `
+                        <button type="button" onclick="fillSupplySubjectInput('${escapeHtml(sub)}')"
+                            class="px-2.5 py-1 rounded-xl text-xs font-bold transition flex items-center gap-1 ${hasRule ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700'}">
+                            <span>${escapeHtml(sub)}</span>
+                            ${hasRule ? '<span class="text-[10px]">✓</span>' : ''}
+                        </button>
+                    `;
+                }).join("");
+            }
+
+            // 2. 등록된 과목별 준비물 카드 렌더링
+            const listContainer = document.getElementById("subject-supplies-list");
+            const alarmsTabSupplies = document.getElementById("alarms-tab-supplies-container");
+            const rules = appState.subjectSupplies || [];
+
+            const renderRuleCards = (compact = false) => {
+                if (rules.length === 0) {
+                    return `<p class="text-xs text-slate-400 py-4 text-center col-span-full">등록된 과목 준비물이 없습니다. 위 입력창에서 과목과 준비물을 추가해 보세요!</p>`;
+                }
+                return rules.map(rule => {
+                    const classDays = getClassDaysForSubject(rule.subject);
+                    const alertDays = getAlertDaysForSupplyRule(rule);
+                    const timingText = rule.notifyTiming === "prev_day" ? "수업 전날 저녁" : "수업 당일 아침";
+                    const scheduleBadge = classDays.length > 0
+                        ? `수업(${classDays.join("·")}) → 알람(${alertDays.join("·")} ${rule.notifyTime})`
+                        : `시간표 미배치 (${timingText} ${rule.notifyTime})`;
+
+                    return `
+                        <div class="p-3.5 rounded-2xl border ${rule.enabled ? 'border-emerald-200 bg-emerald-50/30' : 'border-slate-200 bg-slate-50/60 opacity-60'} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div class="space-y-1 min-w-0">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-xs font-extrabold">${escapeHtml(rule.subject)}</span>
+                                    <span class="px-2 py-0.5 rounded-lg bg-white border border-emerald-200 text-emerald-800 text-[11px] font-bold">⏰ ${escapeHtml(scheduleBadge)}</span>
+                                </div>
+                                <p class="text-xs sm:text-sm font-bold text-slate-800 pt-0.5">🎒 ${escapeHtml(rule.items)}</p>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                                <button type="button" onclick="syncSupplyRuleToDevice(${rule.id})" title="창을 닫아도 울리도록 폰 기본 시계/캘린더에 등록" class="px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold transition flex items-center gap-1 shadow-sm">
+                                    <i data-lucide="smartphone" class="w-3 h-3"></i>
+                                    <span>폰 알람 등록</span>
+                                </button>
+                                <button type="button" onclick="toggleSubjectSupply(${rule.id})" class="px-2.5 py-1 rounded-xl text-[11px] font-bold ${rule.enabled ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'}">
+                                    ${rule.enabled ? '켜짐' : '꺼짐'}
+                                </button>
+                                <button type="button" onclick="deleteSubjectSupply(${rule.id})" class="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }).join("");
+            };
+
+            if (listContainer) listContainer.innerHTML = renderRuleCards(false);
+            if (alarmsTabSupplies) alarmsTabSupplies.innerHTML = renderRuleCards(true);
+        }
+
+        // 특정 요일에 해당하는 모든 준비물 목록 수집
+        function getSuppliesForKoreanDay(koreanDay) {
+            const subjects = appState.timetable[koreanDay] || [];
+            const matched = [];
+            (appState.subjectSupplies || []).forEach(rule => {
+                if (!rule.enabled) return;
+                if (subjects.some(sub => isSubjectMatched(rule.subject, sub))) {
+                    matched.push(`${rule.subject}: ${rule.items}`);
+                }
+            });
+            return matched;
+        }
+
+        // ==========================================
+        // 4. 백그라운드 타이머 워커 + OS 시스템 알림 + 연속 알람
+        // ==========================================
+        let sharedAudioCtx = null;
+        let alarmRingInterval = null;
+        let activeRingingAlarm = null;
+        let activeOscillators = [];
+        let backgroundClockWorker = null;
+        let isBackgroundKeepAliveActive = false;
+        let keepAliveOsc = null;
+        let keepAliveGain = null;
+
+        function initAudioUnlock() {
+            const unlock = () => {
+                try {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (!sharedAudioCtx && AudioCtx) {
+                        sharedAudioCtx = new AudioCtx();
+                    }
+                    if (sharedAudioCtx && sharedAudioCtx.state === "suspended") {
+                        sharedAudioCtx.resume();
+                    }
+                } catch (e) {}
+            };
+            document.addEventListener("pointerdown", unlock, { once: true });
+            document.addEventListener("keydown", unlock, { once: true });
+        }
+
+        // 다른 사이트·탭으로 이동하거나 창을 내려도 브라우저가 탭을 절전(동결)시키지 않도록 무음 오디오 세션 유지
+        function toggleBackgroundKeepAlive(forceEnable = null) {
+            const nextState = forceEnable !== null ? Boolean(forceEnable) : !isBackgroundKeepAliveActive;
+            const btn = document.getElementById("btn-bg-keepalive");
+
+            if (nextState) {
+                try {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (!sharedAudioCtx && AudioCtx) {
+                        sharedAudioCtx = new AudioCtx();
+                    }
+                    if (sharedAudioCtx && sharedAudioCtx.state === "suspended") {
+                        sharedAudioCtx.resume();
+                    }
+                    if (sharedAudioCtx && !keepAliveOsc) {
+                        keepAliveOsc = sharedAudioCtx.createOscillator();
+                        keepAliveGain = sharedAudioCtx.createGain();
+                        keepAliveOsc.frequency.setValueAtTime(20, sharedAudioCtx.currentTime);
+                        keepAliveGain.gain.setValueAtTime(0.00001, sharedAudioCtx.currentTime);
+                        keepAliveOsc.connect(keepAliveGain);
+                        keepAliveGain.connect(sharedAudioCtx.destination);
+                        keepAliveOsc.start();
+                    }
+                    if ("mediaSession" in navigator) {
+                        navigator.mediaSession.metadata = new MediaMetadata({
+                            title: "스마트 스쿨 알람 대기 중",
+                            artist: "스마트 스쿨 AI 비서"
+                        });
+                        navigator.mediaSession.playbackState = "playing";
+                    }
+                    isBackgroundKeepAliveActive = true;
+                    if (btn) {
+                        btn.className = "px-3 py-2 rounded-xl bg-indigo-600 text-white border border-indigo-600 text-xs font-bold transition flex items-center gap-1.5 shadow-sm";
+                        btn.innerHTML = `<i data-lucide="shield-check" class="w-3.5 h-3.5"></i><span>2. 절전 방지 활성 중 (켜짐)</span>`;
+                    }
+                    if (forceEnable === null) {
+                        showToast("🛡️ 백그라운드 절전 방지가 켜졌습니다! 다른 사이트를 보거나 창을 내려도 알람 소리가 울립니다.", "success");
+                    }
+                } catch (e) {
+                    showToast("화면을 한 번 터치한 뒤 다시 눌러주세요.", "warning");
+                }
+            } else {
+                try {
+                    if (keepAliveOsc) {
+                        keepAliveOsc.stop();
+                        keepAliveOsc.disconnect();
+                        keepAliveOsc = null;
+                    }
+                    if (keepAliveGain) {
+                        keepAliveGain.disconnect();
+                        keepAliveGain = null;
+                    }
+                    if ("mediaSession" in navigator) {
+                        navigator.mediaSession.playbackState = "none";
+                    }
+                } catch (e) {}
+                isBackgroundKeepAliveActive = false;
+                if (btn) {
+                    btn.className = "px-3 py-2 rounded-xl bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition flex items-center gap-1.5";
+                    btn.innerHTML = `<i data-lucide="shield-check" class="w-3.5 h-3.5"></i><span>2. 절전 방지 켜기 (꺼짐)</span>`;
+                }
+                if (forceEnable === null) {
+                    showToast("백그라운드 절전 방지가 꺼졌습니다.", "info");
+                }
+            }
+            if (typeof lucide !== "undefined") lucide.createIcons();
+        }
+
+        function updateNotificationPermissionBadge() {
+            const badge = document.getElementById("bg-notification-status-badge");
+            const btn = document.getElementById("btn-request-notification");
+            if (!badge) return;
+
+            if (!("Notification" in window)) {
+                badge.textContent = "시스템 알림 미지원 브라우저";
+                badge.className = "px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold";
+                return;
+            }
+            if (Notification.permission === "granted") {
+                badge.textContent = "✅ 백그라운드 시스템 알림 허용됨";
+                badge.className = "px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold";
+                if (btn) {
+                    btn.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>시스템 알림 활성 중</span>`;
+                    btn.className = "px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm";
+                }
+            } else if (Notification.permission === "denied") {
+                badge.textContent = "⚠️ 브라우저 설정에서 알림 차단됨";
+                badge.className = "px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold";
+            } else {
+                badge.textContent = "🔔 권한 허용 필요 (다른 사이트 이동 시 알림)";
+                badge.className = "px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold";
+            }
+            if (typeof lucide !== "undefined") lucide.createIcons();
+        }
+
+        async function requestSystemNotificationPermission() {
+            if (!("Notification" in window)) {
+                showToast("현재 환경에서는 시스템 알림을 지원하지 않습니다.", "warning");
+                return;
+            }
+            try {
+                const perm = await Notification.requestPermission();
+                updateNotificationPermissionBadge();
+                if (perm === "granted") {
+                    showToast("✅ 백그라운드 시스템 알림이 활성화되었습니다! 다른 사이트를 보고 있어도 알람이 울립니다.", "success");
+                    sendBackgroundSystemNotification("스마트 스쿨 AI 비서", "백그라운드 알람이 정상적으로 연결되었습니다!", "");
+                } else {
+                    showToast("알림 권한이 허용되지 않았습니다. 브라우저 주소창 자물쇠 아이콘에서 알림을 허용해 주세요.", "warning");
+                }
+            } catch (e) {
+                showToast("알림 권한 요청 중 오류가 발생했습니다.", "warning");
+            }
+        }
+
+        function sendBackgroundSystemNotification(title, label, suppliesText) {
+            try {
+                if (!("Notification" in window) || Notification.permission !== "granted") return;
+                const body = suppliesText
+                    ? `${label}\n🎒 챙길 준비물: ${suppliesText}`
+                    : `${label}\n(스마트 스쿨 AI 비서에서 알람을 끌 때까지 계속 울립니다)`;
+
+                const notif = new Notification(title, {
+                    body,
+                    tag: "smart-school-active-alarm",
+                    requireInteraction: true,
+                    renotify: true
+                });
+                notif.onclick = function () {
+                    window.focus();
+                    notif.close();
+                };
+            } catch (e) {}
+        }
+
+        function setAlarmVolume(val, playPreview = false) {
+            const clamped = Math.max(0, Math.min(100, Number(val) || 0));
+            appState.alarmVolume = clamped;
+            syncAlarmVolumeUI();
+            saveAllState();
+
+            if (playPreview && clamped > 0 && !alarmRingInterval) {
+                playAlarmChimeBurst();
+            }
+        }
+
+        function syncAlarmVolumeUI() {
+            const vol = Math.max(0, Math.min(100, Number(appState.alarmVolume ?? 75)));
+            const mainSlider = document.getElementById("alarm-volume-slider");
+            const mainLabel = document.getElementById("alarm-volume-label");
+            const ringSlider = document.getElementById("ringing-volume-slider");
+            const ringLabel = document.getElementById("ringing-volume-label");
+            const iconWrap = document.getElementById("alarm-volume-icon-wrap");
+
+            if (mainSlider) mainSlider.value = String(vol);
+            if (mainLabel) mainLabel.textContent = vol === 0 ? "무음 (0%)" : `${vol}%`;
+            if (ringSlider) ringSlider.value = String(vol);
+            if (ringLabel) ringLabel.textContent = vol === 0 ? "무음 (0%)" : `${vol}%`;
+
+            if (iconWrap) {
+                const iconName = vol === 0 ? "volume-x" : (vol < 45 ? "volume-1" : "volume-2");
+                iconWrap.innerHTML = `<i data-lucide="${iconName}" class="w-4 h-4"></i>`;
+                if (typeof lucide !== "undefined") lucide.createIcons();
+            }
+        }
+
+        function previewAlarmVolume() {
+            if ((appState.alarmVolume ?? 75) === 0) {
+                showToast("현재 음량이 0%(무음)입니다. 슬라이더를 오른쪽으로 올려주세요.", "warning");
+                return;
+            }
+            playAlarmChimeBurst();
+        }
+
+        function playAlarmChimeBurst() {
+            try {
+                const volPercent = Math.max(0, Math.min(100, Number(appState.alarmVolume ?? 75)));
+                if (volPercent === 0) return;
+
+                const peakGain = Math.max(0.01, Math.pow(volPercent / 100, 1.3) * 0.65);
+
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!sharedAudioCtx) {
+                    sharedAudioCtx = new AudioCtx();
+                }
+                if (sharedAudioCtx.state === "suspended") {
+                    sharedAudioCtx.resume();
+                }
+
+                const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
+                const step = 0.16;
+                notes.forEach((freq, idx) => {
+                    const startTime = sharedAudioCtx.currentTime + idx * step;
+                    const stopTime = startTime + 0.34;
+
+                    const osc = sharedAudioCtx.createOscillator();
+                    const gain = sharedAudioCtx.createGain();
+                    osc.type = "triangle";
+                    osc.frequency.setValueAtTime(freq, startTime);
+
+                    gain.gain.setValueAtTime(0.001, startTime);
+                    gain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.03);
+                    gain.gain.exponentialRampToValueAtTime(0.001, stopTime);
+
+                    osc.connect(gain);
+                    gain.connect(sharedAudioCtx.destination);
+
+                    osc.start(startTime);
+                    osc.stop(stopTime + 0.02);
+
+                    activeOscillators.push(osc);
+                    osc.onended = () => {
+                        activeOscillators = activeOscillators.filter(o => o !== osc);
+                    };
+                });
+            } catch (e) {}
+        }
+
+        function triggerContinuousAlarm(alarmObj) {
+            if (alarmRingInterval) {
+                clearInterval(alarmRingInterval);
+                alarmRingInterval = null;
+            }
+            activeRingingAlarm = alarmObj;
+
+            const modal = document.getElementById("alarm-ringing-modal");
+            const timeEl = document.getElementById("ringing-alarm-time");
+            const labelEl = document.getElementById("ringing-alarm-label");
+            const badgeEl = document.getElementById("ringing-alarm-schedule-badge");
+            const suppliesBox = document.getElementById("ringing-supplies-box");
+            const suppliesText = document.getElementById("ringing-supplies-text");
+
+            if (timeEl) timeEl.textContent = alarmObj.time;
+            if (labelEl) labelEl.textContent = alarmObj.label;
+            if (badgeEl) {
+                badgeEl.textContent = alarmObj.scheduleBadge
+                    ? `🔔 ${alarmObj.scheduleBadge} · 끄기 전까지 계속 울립니다`
+                    : "🔔 끄기 버튼을 누를 때까지 계속 울립니다";
+            }
+
+            if (suppliesBox && suppliesText) {
+                if (alarmObj.suppliesSummary) {
+                    suppliesText.textContent = alarmObj.suppliesSummary;
+                    suppliesBox.classList.remove("hidden");
+                } else {
+                    suppliesBox.classList.add("hidden");
+                }
+            }
+
+            if (modal) modal.classList.remove("hidden");
+            if (typeof lucide !== "undefined") lucide.createIcons();
+
+            // OS 백그라운드 시스템 알림 발송 (다른 탭·다른 사이트에 있어도 즉시 표시됨)
+            sendBackgroundSystemNotification(
+                `⏰ [${alarmObj.time}] 스마트 스쿨 알람`,
+                alarmObj.label,
+                alarmObj.suppliesSummary || ""
+            );
+
+            // 즉시 첫 울림 시작 후 1.35초 간격으로 끌 때까지 무한 반복
+            playAlarmChimeBurst();
+            alarmRingInterval = setInterval(() => {
+                playAlarmChimeBurst();
+            }, 1350);
+        }
+
+        function stopRingingAlarm() {
+            if (alarmRingInterval) {
+                clearInterval(alarmRingInterval);
+                alarmRingInterval = null;
+            }
+            activeOscillators.forEach(osc => {
+                try {
+                    osc.stop();
+                    osc.disconnect();
+                } catch (e) {}
+            });
+            activeOscillators = [];
+
+            const modal = document.getElementById("alarm-ringing-modal");
+            if (modal) modal.classList.add("hidden");
+
+            if (activeRingingAlarm) {
+                showToast(`🔕 [${activeRingingAlarm.time}] 알람을 껐습니다.`, "info");
+                activeRingingAlarm = null;
+            }
+        }
+
+        function snoozeRingingAlarm(minutes = 5) {
+            const prev = activeRingingAlarm;
+            stopRingingAlarm();
+            if (!prev) return;
+
+            const targetDate = new Date(Date.now() + minutes * 60000);
+            const hh = String(targetDate.getHours()).padStart(2, "0");
+            const mm = String(targetDate.getMinutes()).padStart(2, "0");
+            const snoozeTime = `${hh}:${mm}`;
+            const todayISO = formatLocalDateISO(targetDate);
+
+            appState.alarms.push({
+                id: Date.now(),
+                time: snoozeTime,
+                label: `${prev.label} (${minutes}분 다시 알림)`,
+                scheduleType: "date",
+                days: [],
+                date: todayISO,
+                enabled: true
+            });
+            appState.lastTriggeredKey = "";
+            saveAllState();
+            renderAll();
+            showToast(`⏰ ${minutes}분 뒤(${snoozeTime})에 다시 울립니다.`, "success");
+        }
+
+        function testContinuousAlarm() {
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, "0");
+            const mm = String(now.getMinutes()).padStart(2, "0");
+            const todayKor = getKoreanDayFromDate(now);
+            const supplies = getSuppliesForKoreanDay(todayKor);
+
+            triggerContinuousAlarm({
+                time: `${hh}:${mm}`,
+                label: "연속 알람 테스트 ('알람 끄기'를 누를 때까지 울립니다)",
+                scheduleBadge: `${formatLocalDateISO(now)} (${todayKor})`,
+                suppliesSummary: supplies.join(" / ")
+            });
+        }
+
+        function testDelayedBackgroundAlarm(seconds = 5) {
+            toggleBackgroundKeepAlive(true);
+            showToast(`⏳ ${seconds}초 뒤 알람이 울립니다! 지금 다른 탭이나 다른 앱으로 나가서 테스트해 보세요.`, "info");
+            setTimeout(() => {
+                testContinuousAlarm();
+            }, seconds * 1000);
+        }
+
+        // 요일 / 날짜 알람 스케줄 모드 전환
+        function setAlarmScheduleMode(mode) {
+            newAlarmScheduleMode = mode;
+            const daysBtn = document.getElementById("schedule-mode-days-btn");
+            const dateBtn = document.getElementById("schedule-mode-date-btn");
+            const daysPanel = document.getElementById("alarm-days-picker-panel");
+            const datePanel = document.getElementById("alarm-date-picker-panel");
+
+            if (mode === "days") {
+                if (daysBtn) daysBtn.className = "px-3 py-1 rounded-lg text-xs font-bold bg-white text-indigo-600 shadow-sm transition";
+                if (dateBtn) dateBtn.className = "px-3 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition";
+                if (daysPanel) daysPanel.classList.remove("hidden");
+                if (datePanel) datePanel.classList.add("hidden");
+            } else {
+                if (dateBtn) dateBtn.className = "px-3 py-1 rounded-lg text-xs font-bold bg-white text-indigo-600 shadow-sm transition";
+                if (daysBtn) daysBtn.className = "px-3 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition";
+                if (datePanel) datePanel.classList.remove("hidden");
+                if (daysPanel) daysPanel.classList.add("hidden");
+                const dateInput = document.getElementById("new-alarm-date");
+                if (dateInput && !dateInput.value) {
+                    dateInput.value = formatLocalDateISO(new Date());
+                }
+            }
+        }
+
+        function toggleNewAlarmDay(day) {
+            if (newAlarmSelectedDays.includes(day)) {
+                newAlarmSelectedDays = newAlarmSelectedDays.filter(d => d !== day);
+            } else {
+                const order = ["일", "월", "화", "수", "목", "금", "토"];
+                newAlarmSelectedDays = [...newAlarmSelectedDays, day].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+            }
+            renderNewAlarmDayButtons();
+        }
+
+        function selectPresetAlarmDays(daysList) {
+            newAlarmSelectedDays = [...daysList];
+            renderNewAlarmDayButtons();
+        }
+
+        function renderNewAlarmDayButtons() {
+            const wrap = document.getElementById("new-alarm-day-buttons");
+            if (!wrap) return;
+            const allDays = ["일", "월", "화", "수", "목", "금", "토"];
+            wrap.innerHTML = allDays.map(d => {
+                const active = newAlarmSelectedDays.includes(d);
+                const colorClass = active
+                    ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                    : (d === "일" ? "bg-white text-rose-500 border-slate-200 hover:bg-rose-50" : (d === "토" ? "bg-white text-sky-600 border-slate-200 hover:bg-sky-50" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"));
+                return `
+                    <button type="button" onclick="toggleNewAlarmDay('${d}')"
+                        class="flex-1 py-2 rounded-xl border text-xs font-extrabold transition ${colorClass}">
+                        ${d}
+                    </button>
+                `;
+            }).join("");
+        }
+
+        function formatAlarmScheduleLabel(alarm) {
+            if (alarm.scheduleType === "date" && alarm.date) {
+                const parts = alarm.date.split("-");
+                if (parts.length === 3) {
+                    const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+                    return `📅 ${alarm.date} (${getKoreanDayFromDate(dt)}) 지정`;
+                }
+                return `📅 ${alarm.date} 지정`;
+            }
+            const days = Array.isArray(alarm.days) ? alarm.days : [];
+            if (days.length === 7) return "🔁 매일 (일~토)";
+            if (days.length === 5 && ["월", "화", "수", "목", "금"].every(d => days.includes(d))) {
+                return "🔁 평일 (월·화·수·목·금)";
+            }
+            if (days.length === 2 && days.includes("토") && days.includes("일")) {
+                return "🔁 주말 (토·일)";
+            }
+            return days.length > 0 ? `🔁 매주 ${days.join(" · ")}` : "🔁 요일 미지정";
+        }
+
+        function addAlarm() {
+            const timeVal = document.getElementById("new-alarm-time").value;
+            const labelVal = document.getElementById("new-alarm-label").value.trim() || "학교 준비 알람";
+            if (!timeVal) {
+                showToast("알람 시각을 선택해주세요.", "warning");
+                return;
+            }
+
+            if (newAlarmScheduleMode === "days") {
+                if (newAlarmSelectedDays.length === 0) {
+                    showToast("알람이 울릴 요일을 최소 1개 이상 선택해주세요.", "warning");
+                    return;
+                }
+                appState.alarms.push({
+                    id: Date.now(),
+                    time: timeVal,
+                    label: labelVal,
+                    scheduleType: "days",
+                    days: [...newAlarmSelectedDays],
+                    date: "",
+                    enabled: true
+                });
+            } else {
+                const dateVal = document.getElementById("new-alarm-date").value;
+                if (!dateVal) {
+                    showToast("알람이 울릴 특정 날짜를 선택해주세요.", "warning");
+                    return;
+                }
+                appState.alarms.push({
+                    id: Date.now(),
+                    time: timeVal,
+                    label: labelVal,
+                    scheduleType: "date",
+                    days: [],
+                    date: dateVal,
+                    enabled: true
+                });
+            }
+
+            document.getElementById("new-alarm-label").value = "";
+            saveAllState();
+            renderAll();
+
+            const lastAdded = appState.alarms[appState.alarms.length - 1];
+            const alarmBanner = document.getElementById("alarm-device-sync-banner");
+            const alarmBannerTitle = document.getElementById("alarm-device-sync-title");
+            const alarmBannerBtn = document.getElementById("alarm-device-sync-btn");
+            if (alarmBanner && alarmBannerBtn && lastAdded) {
+                alarmBanner.classList.remove("hidden");
+                if (alarmBannerTitle) {
+                    alarmBannerTitle.textContent = `📱 [${timeVal} ${lastAdded.label}] 창을 닫아도 울리게 하려면 폰 기본 알람에 등록하세요!`;
+                }
+                alarmBannerBtn.onclick = () => syncSingleAlarmToDevice(lastAdded.id);
+            }
+
+            showToast(`[${formatAlarmScheduleLabel(lastAdded)}] ${timeVal} 알람이 저장되었습니다!`, "success");
+        }
+
+        function toggleAlarm(id) {
+            const alarm = (appState.alarms || []).find(a => a.id === id);
+            if (alarm) {
+                alarm.enabled = !alarm.enabled;
+                saveAllState();
+                renderAll();
+            }
+        }
+
+        function deleteAlarm(id) {
+            appState.alarms = (appState.alarms || []).filter(a => a.id !== id);
+            saveAllState();
+            renderAll();
+            showToast("알람이 삭제되었습니다.", "info");
+        }
+
+        function checkAlarmsNow() {
+            if (alarmRingInterval) return;
+
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, "0");
+            const mm = String(now.getMinutes()).padStart(2, "0");
+            const currentHHMM = `${hh}:${mm}`;
+            const todayISO = formatLocalDateISO(now);
+            const todayKor = getKoreanDayFromDate(now);
+
+            // 1. 일반 요일·날짜 지정 알람 확인
+            for (const alarm of (appState.alarms || [])) {
+                if (!alarm.enabled || alarm.time !== currentHHMM) continue;
+
+                const isMatch = alarm.scheduleType === "date"
+                    ? alarm.date === todayISO
+                    : (Array.isArray(alarm.days) && alarm.days.includes(todayKor));
+
+                if (!isMatch) continue;
+
+                const triggerKey = `manual_${alarm.id}_${todayISO}_${currentHHMM}`;
+                if (appState.lastTriggeredKey === triggerKey) continue;
+
+                appState.lastTriggeredKey = triggerKey;
+                const todaySupplies = getSuppliesForKoreanDay(todayKor);
+                triggerContinuousAlarm({
+                    time: alarm.time,
+                    label: alarm.label,
+                    scheduleBadge: formatAlarmScheduleLabel(alarm),
+                    suppliesSummary: todaySupplies.join(" / ")
+                });
+                return;
+            }
+
+            // 2. 과목별 준비물 자동 연계 알람 확인
+            for (const rule of (appState.subjectSupplies || [])) {
+                if (!rule.enabled || rule.notifyTime !== currentHHMM) continue;
+
+                const alertDays = getAlertDaysForSupplyRule(rule);
+                if (!alertDays.includes(todayKor)) continue;
+
+                const triggerKey = `supply_${rule.id}_${todayISO}_${currentHHMM}`;
+                if (appState.lastTriggeredKey === triggerKey) continue;
+
+                appState.lastTriggeredKey = triggerKey;
+                const timingText = rule.notifyTiming === "prev_day" ? "내일 수업 준비물" : "오늘 수업 준비물";
+                triggerContinuousAlarm({
+                    time: rule.notifyTime,
+                    label: `[${rule.subject}] ${timingText} 알림`,
+                    scheduleBadge: `매주 ${alertDays.join("·")}요일 자동 알림`,
+                    suppliesSummary: `${rule.subject}: ${rule.items}`
+                });
+                return;
+            }
+        }
+
+        function startAlarmClockLoop() {
+            // 백그라운드 탭에서도 1초 간격이 지연되지 않도록 전용 Web Worker 타이머 구동
+            try {
+                if (window.Worker && !backgroundClockWorker) {
+                    const workerCode = `
+                        setInterval(function() {
+                            postMessage("tick");
+                        }, 1000);
+                    `;
+                    const blob = new Blob([workerCode], { type: "application/javascript" });
+                    const workerUrl = URL.createObjectURL(blob);
+                    backgroundClockWorker = new Worker(workerUrl);
+                    backgroundClockWorker.onmessage = function () {
+                        checkAlarmsNow();
+                    };
+                }
+            } catch (e) {}
+
+            // 메인 스레드 백업 타이머 병행 실행
+            setInterval(checkAlarmsNow, 1000);
+            checkAlarmsNow();
+        }
+
+        // 기기 환경 감지 (Android / iOS / PC) 및 PWA 홈 화면 앱 매니페스트·Service Worker 초기화
+        function detectMobilePlatform() {
+            const ua = navigator.userAgent || "";
+            if (/Android/i.test(ua)) return "android";
+            if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
+            return "desktop";
+        }
+
+        function initMobilePwaAndDeviceSync() {
+            const platform = detectMobilePlatform();
+            const badge = document.getElementById("device-platform-badge");
+            if (badge) {
+                if (platform === "android") {
+                    badge.textContent = "📱 안드로이드 기기 감지됨 (시계 앱 직통 지원)";
+                } else if (platform === "ios") {
+                    badge.textContent = "📱 아이폰(iOS) 감지됨 (1탭 캘린더 알람 지원)";
+                } else {
+                    badge.textContent = "💻 PC 브라우저 (캘린더 · 백그라운드 알림 지원)";
+                }
+            }
+
+            // 파란 배경 + 체크 알람시계 앱 표지 아이콘을 PNG Blob URL로 렌더링해 파비콘·홈 화면 아이콘·PWA 매니페스트에 적용
+            try {
+                const renderAppIconBlobUrl = (size) => new Promise((resolve) => {
+                    const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100">
+                        <rect width="100" height="100" rx="22" fill="#1867F2"/>
+                        <rect x="43" y="19" width="14" height="5.5" rx="2.75" fill="#DCE9FE"/>
+                        <rect x="47.5" y="23" width="5" height="7" fill="#DCE9FE"/>
+                        <path d="M21 37 A11 11 0 0 1 38 23 Z" fill="#FFFFFF"/>
+                        <path d="M79 37 A11 11 0 0 0 62 23 Z" fill="#FFFFFF"/>
+                        <line x1="77" y1="22" x2="80" y2="14" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round"/>
+                        <line x1="83" y1="28" x2="90" y2="24" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round"/>
+                        <line x1="35" y1="73" x2="29" y2="81" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round"/>
+                        <line x1="65" y1="73" x2="71" y2="81" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round"/>
+                        <circle cx="50" cy="54" r="24" fill="none" stroke="#FFFFFF" stroke-width="7.5"/>
+                        <path d="M40.5 54.5 L47.5 61.5 L60.5 47.5" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>`;
+                    const svgUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgMarkup);
+                    const img = new Image();
+                    img.onload = () => {
+                        const c = document.createElement("canvas");
+                        c.width = size;
+                        c.height = size;
+                        const ctx = c.getContext("2d");
+                        ctx.drawImage(img, 0, 0, size, size);
+                        c.toBlob((blob) => {
+                            resolve(blob ? URL.createObjectURL(blob) : svgUrl);
+                        }, "image/png");
+                    };
+                    img.onerror = () => resolve(svgUrl);
+                    img.src = svgUrl;
+                });
+
+                Promise.all([renderAppIconBlobUrl(192), renderAppIconBlobUrl(512)]).then(([icon192Url, icon512Url]) => {
+                    const faviconEl = document.getElementById("app-favicon-link");
+                    const appleTouchEl = document.getElementById("app-apple-touch-icon");
+                    if (faviconEl) faviconEl.setAttribute("href", icon192Url);
+                    if (appleTouchEl) appleTouchEl.setAttribute("href", icon512Url);
+
+                    // PWA manifest는 별도 manifest.json 파일을 사용합니다.
+                });
+            } catch (e) {}
+
+            // 창을 닫으려 할 때 활성화된 웹 알람이 있으면 실수로 닫지 않도록 경고 표시
+            window.addEventListener("beforeunload", function (e) {
+                const hasActiveWebAlarms = (appState.alarms || []).some(a => a.enabled) ||
+                    (appState.subjectSupplies || []).some(s => s.enabled);
+                if (hasActiveWebAlarms) {
+                    e.preventDefault();
+                    e.returnValue = "창을 닫으면 웹 알람이 울리지 않을 수 있습니다. 폰 기본 알람에 등록하셨나요?";
+                    return e.returnValue;
+                }
+            });
+        }
+
+        function openMobileInstallGuide() {
+            const modal = document.getElementById("mobile-install-modal");
+            if (modal) modal.classList.remove("hidden");
+            if (typeof lucide !== "undefined") lucide.createIcons();
+        }
+
+        function closeMobileInstallGuide() {
+            const modal = document.getElementById("mobile-install-modal");
+            if (modal) modal.classList.add("hidden");
+        }
+
+        // 단일 알람을 핸드폰 기본 시계 앱(Android Intent) 또는 기기 캘린더(.ics)로 즉시 등록
+        function triggerDeviceNativeAlarm({ time, title, days = [], date = "" }) {
+            const platform = detectMobilePlatform();
+            const [hhStr, mmStr] = String(time || "07:30").split(":");
+            const hour = parseInt(hhStr, 10) || 7;
+            const minute = parseInt(mmStr, 10) || 30;
+
+            if (platform === "android") {
+                // Android Calendar.DAY_OF_WEEK 기준: 일=1, 월=2, 화=3, 수=4, 목=5, 금=6, 토=7
+                const androidDayMap = { "일": 1, "월": 2, "화": 3, "수": 4, "목": 5, "금": 6, "토": 7 };
+                const dayNums = (days || []).map(d => androidDayMap[d]).filter(Boolean);
+                const encodedMsg = encodeURIComponent(title);
+
+                // 안드로이드 기본 시계 앱(SET_ALARM) 호출 Intent URL
+                let intentUrl = `intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR=${hour};i.android.intent.extra.alarm.MINUTES=${minute};S.android.intent.extra.alarm.MESSAGE=${encodedMsg};B.android.intent.extra.alarm.SKIP_UI=false;`;
+                if (dayNums.length > 0) {
+                    intentUrl += `ia.android.intent.extra.alarm.DAYS=${dayNums.join(",")};`;
+                }
+                intentUrl += "end";
+
+                showToast(`📱 안드로이드 기본 시계 앱으로 [${time} ${title}] 알람을 전송합니다!`, "success");
+                window.location.href = intentUrl;
+                return;
+            }
+
+            // iOS(아이폰) 및 PC: 단일 알람 전용 1탭 캘린더 알람(.ics) 즉시 실행
+            downloadSingleICSAlarm({ time, title, days, date });
+        }
+
+        function syncSingleAlarmToDevice(alarmId) {
+            const alarm = appState.alarms.find(a => a.id === alarmId);
+            if (!alarm) return;
+            const todayKor = getTodayKoreanDay();
+            const supplies = alarm.scheduleType === "days" && alarm.days.length === 1
+                ? getSuppliesForKoreanDay(alarm.days[0])
+                : getSuppliesForKoreanDay(todayKor);
+            const fullTitle = supplies.length > 0
+                ? `${alarm.label} (준비물: ${supplies.join(", ")})`
+                : alarm.label;
+
+            triggerDeviceNativeAlarm({
+                time: alarm.time,
+                title: fullTitle,
+                days: alarm.scheduleType === "days" ? alarm.days : [],
+                date: alarm.scheduleType === "date" ? alarm.date : ""
+            });
+        }
+
+        function syncSupplyRuleToDevice(ruleId) {
+            const rule = (appState.subjectSupplies || []).find(r => r.id === ruleId);
+            if (!rule) return;
+            const alertDays = getAlertDaysForSupplyRule(rule);
+            const timingText = rule.notifyTiming === "prev_day" ? "내일 수업 준비물" : "오늘 수업 준비물";
+            const fullTitle = `[${rule.subject}] ${timingText}: ${rule.items}`;
+
+            triggerDeviceNativeAlarm({
+                time: rule.notifyTime,
+                title: fullTitle,
+                days: alertDays,
+                date: ""
+            });
+        }
+
+        function downloadSingleICSAlarm({ time, title, days = [], date = "" }) {
+            const dayToIcsCode = { "일": "SU", "월": "MO", "화": "TU", "수": "WE", "목": "TH", "금": "FR", "토": "SA" };
+            const now = new Date();
+            const yyyymmdd = formatLocalDateISO(now).replace(/-/g, "");
+            const [hh, mm] = String(time || "07:30").split(":");
+            const timeStr = `${hh.padStart(2, "0")}${mm.padStart(2, "0")}00`;
+            const startDateStr = date ? date.replace(/-/g, "") : yyyymmdd;
+
+            const lines = [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "PRODID:-//Smart School AI Assistant//KR",
+                "CALSCALE:GREGORIAN",
+                "BEGIN:VEVENT",
+                `UID:smart-school-single-${Date.now()}@smartschool.local`,
+                `DTSTAMP:${yyyymmdd}T${timeStr}`,
+                `DTSTART:${startDateStr}T${timeStr}`,
+                `DTEND:${startDateStr}T${timeStr}`,
+                `SUMMARY:${title}`
+            ];
+
+            const rruleDays = (days || []).map(d => dayToIcsCode[d]).filter(Boolean);
+            if (!date && rruleDays.length > 0) {
+                lines.push(`RRULE:FREQ=WEEKLY;BYDAY=${rruleDays.join(",")}`);
+            }
+
+            lines.push(
+                "BEGIN:VALARM",
+                "TRIGGER:-PT0M",
+                "ACTION:DISPLAY",
+                `DESCRIPTION:${title}`,
+                "END:VALARM",
+                "END:VEVENT",
+                "END:VCALENDAR"
+            );
+
+            const blob = new Blob([lines.join("\r\n")], { type: "text/calendar;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `smart-school-alarm-${hh}${mm}.ics`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+            showToast(`📅 [${time} ${title}] 기기 캘린더 알람 파일이 열렸습니다. '추가'를 누르면 창을 닫아도 울립니다!`, "success");
+        }
+
+        function exportAlarmsToICS() {
+            const dayToIcsCode = { "일": "SU", "월": "MO", "화": "TU", "수": "WE", "목": "TH", "금": "FR", "토": "SA" };
+            const now = new Date();
+            const yyyymmdd = formatLocalDateISO(now).replace(/-/g, "");
+            const lines = [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "PRODID:-//Smart School AI Assistant//KR",
+                "CALSCALE:GREGORIAN"
+            ];
+
+            let eventCount = 0;
+            (appState.alarms || []).filter(a => a.enabled).forEach((alarm, idx) => {
+                const [hh, mm] = String(alarm.time || "07:30").split(":");
+                const timeStr = `${hh.padStart(2, "0")}${mm.padStart(2, "0")}00`;
+                const startDateStr = alarm.scheduleType === "date" && alarm.date
+                    ? alarm.date.replace(/-/g, "")
+                    : yyyymmdd;
+
+                lines.push(
+                    "BEGIN:VEVENT",
+                    `UID:smart-school-alarm-${alarm.id}-${idx}@smartschool.local`,
+                    `DTSTAMP:${yyyymmdd}T${timeStr}`,
+                    `DTSTART:${startDateStr}T${timeStr}`,
+                    `DTEND:${startDateStr}T${timeStr}`,
+                    `SUMMARY:${alarm.label}`
+                );
+                if (alarm.scheduleType !== "date" && Array.isArray(alarm.days) && alarm.days.length > 0) {
+                    const rruleDays = alarm.days.map(d => dayToIcsCode[d]).filter(Boolean);
+                    if (rruleDays.length > 0) {
+                        lines.push(`RRULE:FREQ=WEEKLY;BYDAY=${rruleDays.join(",")}`);
+                    }
+                }
+                lines.push(
+                    "BEGIN:VALARM",
+                    "TRIGGER:-PT0M",
+                    "ACTION:DISPLAY",
+                    `DESCRIPTION:${alarm.label}`,
+                    "END:VALARM",
+                    "END:VEVENT"
+                );
+                eventCount++;
+            });
+
+            (appState.subjectSupplies || []).filter(r => r.enabled).forEach((rule, idx) => {
+                const alertDays = getAlertDaysForSupplyRule(rule);
+                const rruleDays = alertDays.map(d => dayToIcsCode[d]).filter(Boolean);
+                if (rruleDays.length === 0) return;
+
+                const [hh, mm] = String(rule.notifyTime || "07:35").split(":");
+                const timeStr = `${hh.padStart(2, "0")}${mm.padStart(2, "0")}00`;
+                const timingText = rule.notifyTiming === "prev_day" ? "내일 수업 준비물" : "오늘 수업 준비물";
+                const summary = `[${rule.subject}] ${timingText}: ${rule.items}`;
+
+                lines.push(
+                    "BEGIN:VEVENT",
+                    `UID:smart-school-supply-${rule.id}-${idx}@smartschool.local`,
+                    `DTSTAMP:${yyyymmdd}T${timeStr}`,
+                    `DTSTART:${yyyymmdd}T${timeStr}`,
+                    `DTEND:${yyyymmdd}T${timeStr}`,
+                    `SUMMARY:${summary}`,
+                    `RRULE:FREQ=WEEKLY;BYDAY=${rruleDays.join(",")}`,
+                    "BEGIN:VALARM",
+                    "TRIGGER:-PT0M",
+                    "ACTION:DISPLAY",
+                    `DESCRIPTION:${summary}`,
+                    "END:VALARM",
+                    "END:VEVENT"
+                );
+                eventCount++;
+            });
+
+            if (eventCount === 0) {
+                showToast("내보낼 활성화된 알람이 없습니다.", "warning");
+                return;
+            }
+
+            lines.push("END:VCALENDAR");
+            const blob = new Blob([lines.join("\r\n")], { type: "text/calendar;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "smart-school-all-alarms.ics";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+            showToast(`📅 총 ${eventCount}개의 알람이 기기 캘린더 파일(.ics)로 생성되었습니다! 열어서 '모두 추가'를 눌러주세요.`, "success");
+        }
+
+        function renderAlarmsPanel() {
+            syncAlarmVolumeUI();
+            renderNewAlarmDayButtons();
+            updateNotificationPermissionBadge();
+
+            const alarms = appState.alarms || [];
+            const countEl = document.getElementById("manual-alarm-count");
+            if (countEl) countEl.textContent = `${alarms.length}개`;
+
+            const container = document.getElementById("alarms-list-container");
+            if (!container) return;
+
+            if (alarms.length === 0) {
+                container.innerHTML = `<p class="text-xs text-slate-400 py-4 text-center">등록된 알람이 없습니다. 위에서 요일 또는 날짜를 지정해 추가해보세요.</p>`;
+                return;
+            }
+
+            container.innerHTML = alarms.map(alarm => `
+                <div class="p-3.5 rounded-2xl border ${alarm.enabled ? 'border-indigo-200 bg-indigo-50/30' : 'border-slate-200 bg-slate-50/70 opacity-60'} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div class="space-y-1 min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-lg font-black text-slate-900 tracking-tight">${escapeHtml(alarm.time)}</span>
+                            <span class="px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-[11px] font-bold">${escapeHtml(formatAlarmScheduleLabel(alarm))}</span>
+                        </div>
+                        <p class="text-xs sm:text-sm font-semibold text-slate-700 truncate">${escapeHtml(alarm.label)}</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                        <button type="button" onclick="syncSingleAlarmToDevice(${alarm.id})" title="창을 닫아도 울리도록 폰 기본 시계/캘린더에 등록" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold transition flex items-center gap-1 shadow-sm">
+                            <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+                            <span>폰 알람 등록</span>
+                        </button>
+                        <button type="button" onclick="toggleAlarm(${alarm.id})" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold ${alarm.enabled ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-600'}">
+                            ${alarm.enabled ? '켜짐' : '꺼짐'}
+                        </button>
+                        <button type="button" onclick="deleteAlarm(${alarm.id})" class="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            `).join("");
+        }
+
+        function simulateWeatherScenario(scenario) {
+            const currentLoc = appState.weather?.location || "현재 위치 (시뮬레이션)";
+            const presets = {
+                clear: {
+                    location: currentLoc,
+                    temp: 18,
+                    feelsLike: 17,
+                    condition: "맑음",
+                    rainProb: 10,
+                    pm10: 28,
+                    pm25: 13,
+                    updatedAt: "시뮬레이션",
+                    advice: "맑고 선선한 날씨입니다. 아침저녁 일교차에 대비해 얇은 겉옷을 챙기면 좋습니다."
+                },
+                rain: {
+                    location: currentLoc,
+                    temp: 14,
+                    feelsLike: 12,
+                    condition: "비",
+                    rainProb: 85,
+                    pm10: 18,
+                    pm25: 9,
+                    updatedAt: "시뮬레이션",
+                    advice: "비 예보(강수확률 85%)가 있습니다. 등교 시 우산과 방수되는 겉옷을 꼭 챙기세요."
+                },
+                dust: {
+                    location: currentLoc,
+                    temp: 16,
+                    feelsLike: 16,
+                    condition: "구름조금",
+                    rainProb: 15,
+                    pm10: 118,
+                    pm25: 56,
+                    updatedAt: "시뮬레이션",
+                    advice: "미세먼지(118㎍/㎥)와 초미세먼지(56㎍/㎥)가 모두 '나쁨' 수준입니다. 등교할 때 KF80 이상 보건용 마스크를 꼭 착용하세요."
+                },
+                cold: {
+                    location: currentLoc,
+                    temp: 4,
+                    feelsLike: 1,
+                    condition: "맑음",
+                    rainProb: 10,
+                    pm10: 25,
+                    pm25: 12,
+                    updatedAt: "시뮬레이션",
+                    advice: "아침 기온이 4°C(체감 1°C)로 매우 쌀쌀합니다. 두꺼운 패딩이나 코트를 입고 따뜻하게 등교하세요."
+                }
+            };
+            const selected = presets[scenario] || presets.clear;
+            appState.weather = { ...selected };
+            saveAllState();
+            renderAll();
+            showToast(`🌤️ '${selected.condition} (${selected.temp}°C)' 날씨 시나리오가 적용되었습니다.`, "info");
+        }
+
+        function getKoreanWeatherConditionFromWmo(code) {
+            const c = Number(code);
+            if (c === 0) return "맑음";
+            if (c === 1 || c === 2) return "구름조금";
+            if (c === 3) return "흐림";
+            if (c === 45 || c === 48) return "안개";
+            if ([51, 53, 55, 56, 57].includes(c)) return "이슬비";
+            if ([61, 63, 65, 66, 67, 80, 81, 82].includes(c)) return "비";
+            if ([71, 73, 75, 77, 85, 86].includes(c)) return "눈";
+            if ([95, 96, 99].includes(c)) return "뇌우";
+            return "맑음";
+        }
+
+        function getKoreanPm10Grade(pm10) {
+            const v = Number(pm10) || 0;
+            if (v <= 30) return { label: "좋음", badgeClass: "bg-sky-100 text-sky-800 border-sky-200" };
+            if (v <= 80) return { label: "보통", badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-200" };
+            if (v <= 150) return { label: "나쁨", badgeClass: "bg-amber-100 text-amber-800 border-amber-200" };
+            return { label: "매우 나쁨", badgeClass: "bg-rose-100 text-rose-800 border-rose-200" };
+        }
+
+        function getKoreanPm25Grade(pm25) {
+            const v = Number(pm25) || 0;
+            if (v <= 15) return { label: "좋음", badgeClass: "bg-sky-100 text-sky-800 border-sky-200" };
+            if (v <= 35) return { label: "보통", badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-200" };
+            if (v <= 75) return { label: "나쁨", badgeClass: "bg-amber-100 text-amber-800 border-amber-200" };
+            return { label: "매우 나쁨", badgeClass: "bg-rose-100 text-rose-800 border-rose-200" };
+        }
+
+        // GPS 위도·경도를 대한민국 행정구역(시/도 + 구/군 + 동/읍/면)으로 정확히 변환
+        async function reverseGeocodeKoreanLocation(lat, lon) {
+            try {
+                const bdcRes = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=ko`);
+                if (bdcRes.ok) {
+                    const bdc = await bdcRes.json();
+                    const province = (bdc.principalSubdivision || "").trim();
+                    const city = (bdc.city || "").trim();
+                    const locality = (bdc.locality || "").trim();
+                    const parts = [province, city, locality].filter((v, idx, arr) => v && arr.indexOf(v) === idx && v !== "대한민국");
+                    if (parts.length > 0) {
+                        return parts.join(" ");
+                    }
+                }
+            } catch (e) {}
+
+            try {
+                const nomRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&accept-language=ko`);
+                if (nomRes.ok) {
+                    const nom = await nomRes.json();
+                    const addr = nom.address || {};
+                    const p1 = addr.province || addr.city || "";
+                    const p2 = addr.borough || addr.district || addr.county || "";
+                    const p3 = addr.suburb || addr.quarter || addr.neighbourhood || addr.town || addr.village || "";
+                    const parts = [p1, p2, p3].filter((v, idx, arr) => v && arr.indexOf(v) === idx);
+                    if (parts.length > 0) {
+                        return parts.join(" ");
+                    }
+                }
+            } catch (e) {}
+
+            return `위도 ${lat.toFixed(3)}, 경도 ${lon.toFixed(3)}`;
+        }
+
+        // 확인된 지역명과 좌표를 바탕으로 실시간 기상 + 미세먼지(PM10/PM2.5) + AI 지역 브리핑 생성
+        async function updateWeatherForExactRegion(lat, lon, regionName) {
+            const [weatherRes, airRes] = await Promise.all([
+                fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&hourly=precipitation_probability&timezone=auto`),
+                fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=pm10,pm2_5&timezone=auto`)
+            ]);
+
+            const weatherData = await weatherRes.json();
+            const airData = await airRes.json();
+
+            const temp = Math.round(weatherData?.current?.temperature_2m ?? 15);
+            const feelsLike = Math.round(weatherData?.current?.apparent_temperature ?? temp);
+            const humidity = Math.round(weatherData?.current?.relative_humidity_2m ?? 50);
+            const wCode = weatherData?.current?.weather_code ?? 0;
+            const condition = getKoreanWeatherConditionFromWmo(wCode);
+
+            const nowHourIso = String(weatherData?.current?.time || "").slice(0, 13);
+            const hourlyTimes = weatherData?.hourly?.time || [];
+            const hourlyProbs = weatherData?.hourly?.precipitation_probability || [];
+            let rainProb = 0;
+            const matchIdx = hourlyTimes.findIndex(t => String(t).startsWith(nowHourIso));
+            if (matchIdx >= 0 && hourlyProbs[matchIdx] != null) {
+                rainProb = Math.round(hourlyProbs[matchIdx]);
+            } else if (hourlyProbs.length > 0) {
+                rainProb = Math.round(hourlyProbs[0] ?? 0);
+            }
+            if ((weatherData?.current?.precipitation ?? 0) > 0 && rainProb < 60) {
+                rainProb = 80;
+            }
+
+            const pm10 = Math.round(airData?.current?.pm10 ?? 30);
+            const pm25 = Math.round(airData?.current?.pm2_5 ?? 15);
+            const pm10Grade = getKoreanPm10Grade(pm10);
+            const pm25Grade = getKoreanPm25Grade(pm25);
+
+            const defaultAdvice = `[${regionName}] 현재 기온 ${temp}°C(체감 ${feelsLike}°C), 날씨는 '${condition}'이며 강수확률은 ${rainProb}%입니다. 미세먼지(PM10)는 ${pm10}㎍/㎥(${pm10Grade.label}), 초미세먼지(PM2.5)는 ${pm25}㎍/㎥(${pm25Grade.label}) 수준입니다. ${pm10 > 80 || pm25 > 35 ? "미세먼지가 나쁨 수준이므로 보건용 마스크를 꼭 착용하세요." : (rainProb >= 50 ? "비 소식이 있으니 우산을 챙겨 등교하세요." : (temp <= 8 ? "기온이 쌀쌀하니 따뜻한 외투를 입고 등교하세요." : "쾌적한 등교 날씨입니다."))}`;
+
+            appState.weather = {
+                location: regionName,
+                coords: `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+                temp,
+                feelsLike,
+                humidity,
+                condition,
+                rainProb,
+                pm10,
+                pm25,
+                updatedAt: new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }),
+                advice: defaultAdvice
+            };
+            saveAllState();
+            renderAll();
+
+            // Gemini AI가 감지된 정확한 지역명과 수치를 바탕으로 맞춤형 지역 브리핑 생성
+            try {
+                const aiPrompt = `현재 사용자의 위치가 '${regionName}'으로 확인되었습니다.
+실시간 관측 데이터:
+- 지역: ${regionName}
+- 기온: ${temp}°C (체감 ${feelsLike}°C, 습도 ${humidity}%)
+- 날씨 상태: ${condition} (강수확률 ${rainProb}%)
+- 미세먼지(PM10): ${pm10}㎍/㎥ (${pm10Grade.label})
+- 초미세먼지(PM2.5): ${pm25}㎍/㎥ (${pm25Grade.label})
+
+위 '${regionName}' 지역의 현재 날씨와 미세먼지 농도를 학생에게 정확히 알려주고, 오늘 등교 시 옷차림·우산·마스크 착용 여부를 2~3문장으로 친절하게 안내해주세요.`;
+
+                const aiSummary = await callGeminiAPI({ prompt: aiPrompt, useSearch: true });
+                if (aiSummary && aiSummary.trim()) {
+                    appState.weather.advice = aiSummary.trim();
+                    saveAllState();
+                    renderAll();
+                }
+            } catch (e) {}
+        }
+
+        async function fetchCurrentLocationWeather() {
+            if (!navigator.geolocation) {
+                showToast("현재 브라우저에서 위치 정보를 지원하지 않습니다. 아래 검색창에 지역명을 입력해주세요.", "warning");
+                return;
+            }
+            const btn = document.getElementById("btn-current-location-weather");
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>내 위치 지역 확인 중...</span>`;
+                if (typeof lucide !== "undefined") lucide.createIcons();
+            }
+            showToast("GPS로 현재 위치를 확인하고 해당 지역의 날씨와 미세먼지를 불러오는 중...", "info");
+
+            navigator.geolocation.getCurrentPosition(async (pos) => {
+                try {
+                    const { latitude, longitude } = pos.coords;
+                    const regionName = await reverseGeocodeKoreanLocation(latitude, longitude);
+                    showToast(`📍 현재 위치 확인됨: ${regionName}`, "info");
+                    await updateWeatherForExactRegion(latitude, longitude, regionName);
+                    showToast(`✅ [${regionName}] 실시간 날씨와 미세먼지 농도가 반영되었습니다!`, "success");
+                } catch (e) {
+                    showToast("기상 정보를 불러오는 중 일시적인 오류가 발생했습니다.", "warning");
+                } finally {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = `<i data-lucide="navigation" class="w-3.5 h-3.5"></i><span>현재 위치 날씨</span>`;
+                        if (typeof lucide !== "undefined") lucide.createIcons();
+                    }
+                }
+            }, (geoErr) => {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = `<i data-lucide="navigation" class="w-3.5 h-3.5"></i><span>현재 위치 날씨</span>`;
+                    if (typeof lucide !== "undefined") lucide.createIcons();
+                }
+                showToast("위치 권한이 차단되어 있습니다. 브라우저 위치 권한을 허용하거나 아래 검색창에 지역명(예: 인천 연수구)을 입력하세요!", "warning");
+            }, {
+                enableHighAccuracy: true,
+                timeout: 10000,
+                maximumAge: 0
+            });
+        }
+
+        async function searchRegionWeather() {
+            const input = document.getElementById("weather-region-search-input");
+            const query = (input?.value || "").trim();
+            if (!query) {
+                showToast("조회할 지역명(예: 인천 연수구, 서울 강남구)을 입력해주세요.", "warning");
+                return;
+            }
+            const btn = document.getElementById("btn-search-region-weather");
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = "조회 중...";
+            }
+            try {
+                const geoRes = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(query)}&countrycodes=kr&accept-language=ko&limit=1`);
+                const geoList = await geoRes.json();
+                if (!Array.isArray(geoList) || geoList.length === 0) {
+                    showToast(`'${query}' 지역을 찾지 못했습니다. 시/구 단위로 다시 입력해보세요.`, "warning");
+                    return;
+                }
+                const item = geoList[0];
+                const lat = parseFloat(item.lat);
+                const lon = parseFloat(item.lon);
+                const resolvedName = await reverseGeocodeKoreanLocation(lat, lon);
+                const displayRegion = resolvedName.startsWith("위도") ? query : resolvedName;
+
+                await updateWeatherForExactRegion(lat, lon, displayRegion);
+                showToast(`✅ [${displayRegion}] 날씨와 미세먼지 농도가 조회되었습니다!`, "success");
+            } catch (e) {
+                showToast("지역 날씨 조회 중 오류가 발생했습니다.", "warning");
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = "지역 조회";
+                }
+            }
+        }
+
+        function renderWeatherPanel() {
+            const card = document.getElementById("weather-detail-card");
+            if (!card) return;
+            const w = appState.weather;
+            const pm10Val = Number(w.pm10 ?? 30);
+            const pm25Val = Number(w.pm25 ?? 15);
+            const pm10Grade = getKoreanPm10Grade(pm10Val);
+            const pm25Grade = getKoreanPm25Grade(pm25Val);
+
+            card.innerHTML = `
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div class="space-y-1">
+                        <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-600 text-white text-xs font-extrabold shadow-sm">
+                            <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                            <span>감지된 지역: ${escapeHtml(w.location)}</span>
+                        </div>
+                        <h3 class="text-2xl sm:text-3xl font-black text-slate-900 pt-1">${w.temp}°C · ${escapeHtml(w.condition)}</h3>
+                        <div class="text-xs font-semibold text-slate-600">
+                            체감온도 <span class="font-bold text-slate-900">${w.feelsLike ?? w.temp}°C</span> · 강수확률 <span class="font-bold text-blue-700">${w.rainProb}%</span>
+                            ${w.updatedAt ? ` · <span class="text-slate-400">${escapeHtml(w.updatedAt)} 기준</span>` : ""}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 미세먼지(PM10) & 초미세먼지(PM2.5) 상세 농도 박스 -->
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div class="p-3 rounded-xl bg-white/90 border border-sky-200/80 space-y-1">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] font-bold text-slate-500">미세먼지 (PM10)</span>
+                            <span class="px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${pm10Grade.badgeClass}">${pm10Grade.label}</span>
+                        </div>
+                        <div class="text-base sm:text-lg font-black text-slate-900">${pm10Val} <span class="text-xs font-bold text-slate-500">㎍/㎥</span></div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-white/90 border border-sky-200/80 space-y-1">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] font-bold text-slate-500">초미세먼지 (PM2.5)</span>
+                            <span class="px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${pm25Grade.badgeClass}">${pm25Grade.label}</span>
+                        </div>
+                        <div class="text-base sm:text-lg font-black text-slate-900">${pm25Val} <span class="text-xs font-bold text-slate-500">㎍/㎥</span></div>
+                    </div>
+                </div>
+
+                <div class="p-3.5 rounded-xl bg-white/90 border border-sky-200/80 text-xs sm:text-sm text-slate-800 font-medium leading-relaxed">
+                    🤖 <strong class="text-blue-700">${escapeHtml(w.location)}</strong> 맞춤 안내: ${escapeHtml(w.advice)}
+                </div>
+            `;
+        }
+
+        // ==========================================
+        // 5. 오늘의 브리핑 통합 렌더링 & AI 생성
+        // ==========================================
+        function selectDashboardDay(day) {
+            appState.selectedDay = day;
+            renderDashboard();
+        }
+
+        async function generateDailyBriefing() {
+            const btn = document.getElementById("btn-generate-briefing");
+            btn.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>브리핑 작성 중...</span>`;
+            if (typeof lucide !== "undefined") lucide.createIcons();
+
+            const daySubjects = (appState.timetable[appState.selectedDay] || []).filter(Boolean);
+            const daySupplies = getSuppliesForKoreanDay(appState.selectedDay);
+
+            const prompt = `당신은 다정하고 똑똑한 한국 중·고등학생 전용 '스마트 스쿨 AI 비서'입니다.
+아래 데이터를 바탕으로 학생이 아침에 바로 읽고 준비할 수 있도록 3~4문장의 친절한 한국어 등교 브리핑을 작성해주세요.
+- 선택 요일: ${appState.selectedDay}요일
+- 시간표 과목: ${daySubjects.length > 0 ? daySubjects.join(", ") : "미등록"}
+- 등록된 과목 준비물: ${daySupplies.length > 0 ? daySupplies.join(" / ") : "없음"}
+- 날씨: ${appState.weather.temp}°C, ${appState.weather.condition} (${appState.weather.advice})`;
+
+            try {
+                const reply = await callGeminiAPI({ prompt });
+                appState.aiNarrative = reply.trim();
+                saveAllState();
+                renderDashboard();
+                showToast("오늘의 AI 등교 브리핑이 생성되었습니다!", "success");
+            } catch (e) {
+                const suppliesSentence = daySupplies.length > 0
+                    ? `챙겨야 할 준비물(${daySupplies.join(", ")})을 가방에 꼭 넣어주세요! `
+                    : "";
+                appState.aiNarrative = `${appState.selectedDay}요일 수업은 [${daySubjects.join(", ") || "미등록"}] 순서로 진행됩니다. ${suppliesSentence}${appState.weather.advice}`;
+                saveAllState();
+                renderDashboard();
+                showToast("기본 요약 브리핑이 생성되었습니다.", "info");
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `<i data-lucide="wand-2" class="w-4 h-4"></i><span>AI 등교 브리핑 생성</span>`;
+                if (typeof lucide !== "undefined") lucide.createIcons();
+            }
+        }
+
+        function renderDashboard() {
+            const days = ["월", "화", "수", "목", "금"];
+            const daySel = document.getElementById("dashboard-day-selector");
+            if (daySel) {
+                daySel.innerHTML = days.map(d => `
+                    <button type="button" onclick="selectDashboardDay('${d}')" class="px-2 py-1 rounded-lg text-xs font-bold transition ${appState.selectedDay === d ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">${d}</button>
+                `).join("");
+            }
+
+            const ttList = document.getElementById("dashboard-timetable-list");
+            if (ttList) {
+                const subjects = appState.timetable[appState.selectedDay] || [];
+                const activeRows = subjects.map((sub, idx) => ({ period: idx + 1, sub })).filter(item => item.sub);
+                if (activeRows.length === 0) {
+                    ttList.innerHTML = `<p class="text-xs text-slate-400 py-6 text-center">${appState.selectedDay}요일에 등록된 과목이 없습니다.</p>`;
+                } else {
+                    ttList.innerHTML = activeRows.map(item => {
+                        const matchedRule = (appState.subjectSupplies || []).find(r => r.enabled && isSubjectMatched(r.subject, item.sub));
+                        return `
+                            <div class="flex items-center justify-between px-3 py-2 rounded-xl ${matchedRule ? 'bg-emerald-50/70 border border-emerald-200/80' : 'bg-slate-50 border border-slate-100'} text-xs sm:text-sm">
+                                <span class="font-bold text-indigo-600">${item.period}교시</span>
+                                <div class="flex items-center gap-1.5">
+                                    ${matchedRule ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">🎒 준비물</span>` : ''}
+                                    <span class="font-bold text-slate-800">${escapeHtml(item.sub)}</span>
+                                </div>
+                            </div>
+                        `;
+                    }).join("");
+                }
+            }
+
+            // 선택 요일 과목별 준비물 요약 카드
+            const supDayTitle = document.getElementById("dashboard-supplies-day-title");
+            if (supDayTitle) supDayTitle.textContent = `${appState.selectedDay}요일`;
+
+            const subjectsForDay = appState.timetable[appState.selectedDay] || [];
+            const matchedRulesForDay = (appState.subjectSupplies || []).filter(rule =>
+                rule.enabled && subjectsForDay.some(sub => isSubjectMatched(rule.subject, sub))
+            );
+
+            const supBadge = document.getElementById("dashboard-supplies-count-badge");
+            if (supBadge) supBadge.textContent = `${matchedRulesForDay.length}개 과목`;
+
+            const supList = document.getElementById("dashboard-supplies-list");
+            if (supList) {
+                if (matchedRulesForDay.length === 0) {
+                    supList.innerHTML = `<div class="p-4 rounded-2xl bg-slate-50 border border-slate-100 text-center space-y-1">
+                        <p class="text-xs font-bold text-slate-600">${appState.selectedDay}요일 수업에 등록된 준비물이 없습니다.</p>
+                        <p class="text-[11px] text-slate-400">아래 버튼을 눌러 과목별 준비물을 추가해 보세요!</p>
+                    </div>`;
+                } else {
+                    supList.innerHTML = matchedRulesForDay.map(rule => {
+                        const alertDays = getAlertDaysForSupplyRule(rule);
+                        const timingLabel = rule.notifyTiming === "prev_day" ? "전날 저녁" : "당일 아침";
+                        return `
+                            <div class="p-3 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 space-y-1">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-xs font-extrabold">${escapeHtml(rule.subject)}</span>
+                                    <span class="text-[11px] font-bold text-emerald-800">⏰ ${alertDays.join("·")} ${timingLabel} ${escapeHtml(rule.notifyTime)}</span>
+                                </div>
+                                <p class="text-xs font-bold text-slate-800">🎒 ${escapeHtml(rule.items)}</p>
+                            </div>
+                        `;
+                    }).join("");
+                }
+            }
+
+            const w = appState.weather;
+            const pm10Val = Number(w.pm10 ?? 30);
+            const pm25Val = Number(w.pm25 ?? 15);
+            const pm10Grade = getKoreanPm10Grade(pm10Val);
+            const pm25Grade = getKoreanPm25Grade(pm25Val);
+            const wBadge = document.getElementById("dashboard-weather-badge");
+            if (wBadge) wBadge.textContent = `${w.temp}°C · ${w.condition}`;
+            const wSum = document.getElementById("dashboard-weather-summary");
+            if (wSum) {
+                wSum.innerHTML = `
+                    <div class="flex flex-wrap items-center justify-between gap-1 font-bold text-slate-900">
+                        <span>📍 ${escapeHtml(w.location)} (${w.temp}°C, 강수 ${w.rainProb}%)</span>
+                        <span class="px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${pm10Grade.badgeClass}">미세먼지 ${pm10Val}㎍/㎥ (${pm10Grade.label}) · 초미세 ${pm25Val}㎍/㎥ (${pm25Grade.label})</span>
+                    </div>
+                    <p class="text-slate-600 leading-relaxed pt-1">${escapeHtml(w.advice)}</p>
+                `;
+            }
+
+            const aSum = document.getElementById("dashboard-alarms-summary");
+            if (aSum) {
+                const enabledAlarms = appState.alarms.filter(a => a.enabled);
+                aSum.innerHTML = enabledAlarms.length === 0
+                    ? `<p class="text-xs text-slate-400">활성화된 알람이 없습니다.</p>`
+                    : enabledAlarms.slice(0, 3).map(a => `
+                        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50/60 border border-amber-100 text-xs">
+                            <div class="min-w-0">
+                                <div class="font-extrabold text-amber-900">⏰ ${escapeHtml(a.time)} · <span class="font-semibold text-slate-700">${escapeHtml(a.label)}</span></div>
+                                <div class="text-[10px] font-bold text-amber-700 truncate">${escapeHtml(formatAlarmScheduleLabel(a))}</div>
+                            </div>
+                        </div>
+                    `).join("");
+            }
+
+            const narrativeEl = document.getElementById("dashboard-ai-narrative");
+            if (narrativeEl) narrativeEl.textContent = appState.aiNarrative;
+        }
+
+        function renderAll() {
+            renderDashboard();
+            renderTimetableGrid();
+            renderSubjectSuppliesSection();
+            renderAlarmsPanel();
+            renderWeatherPanel();
+            if (typeof lucide !== "undefined") lucide.createIcons();
+        }
+        window.renderAll = renderAll;
+
+        window.onload = function () {
+            initMobilePwaAndDeviceSync();
+            initAudioUnlock();
+            renderAll();
+            startAlarmClockLoop();
+        };
+    </script>
+    <script>
+        if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+            window.addEventListener("load", () => navigator.serviceWorker.register("./service-worker.js").catch(() => {}));
+        }
+    </script>
+</body>
+</html>
